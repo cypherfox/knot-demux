@@ -53,17 +53,19 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 		o.RedirectURI = front.URL + "/auth/callback"
 	})
 
+	d.idp.Now = func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) }
 	cfg := app.Config{
-		Addr:        "127.0.0.1:0",
-		DatabaseURL: d.dbURL,
-		PublicURL:   front.URL,
+		Addr:              "127.0.0.1:0",
+		DatabaseURL:       d.dbURL,
+		MaxTenantsPerUser: 10,
+		PublicURL:         front.URL,
 		OIDC: app.OIDCConfig{
 			Issuer:       d.idp.URL,
 			ClientID:     testidp.ClientID,
 			ClientSecret: testidp.ClientSecret,
 			Scopes:       []string{"openid", "profile", "email"},
 		},
-		Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) },
+		Now: d.idp.Now,
 	}
 	if change != nil {
 		change(&cfg)
@@ -129,7 +131,10 @@ func (b *browser) wantLogIn(landing string) {
 }
 
 type session struct {
-	User      struct{ Name, Email string }
+	User struct {
+		ID, Name, Email string
+		EmailVerified   bool `json:"email_verified"`
+	}
 	CSRFToken string `json:"csrf_token"`
 }
 

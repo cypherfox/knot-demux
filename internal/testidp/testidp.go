@@ -36,6 +36,8 @@ type User struct {
 // IdP is a running provider. Change its fields only through Set.
 type IdP struct {
 	URL string
+	// Now is the clock for ID tokens. Set it before the first login.
+	Now func() time.Time
 
 	mu     sync.Mutex
 	opts   Options
@@ -66,7 +68,7 @@ func New(t *testing.T) *IdP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &IdP{key: key, grants: map[string]grant{}}
+	p := &IdP{Now: time.Now, key: key, grants: map[string]grant{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
 	mux.HandleFunc("GET /keys", p.keys)
@@ -162,7 +164,7 @@ func (p *IdP) token(w http.ResponseWriter, r *http.Request) {
 	}
 	claims := map[string]any{
 		"iss": p.URL, "aud": ClientID, "sub": g.user.Subject, "nonce": nonce,
-		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
+		"iat": p.Now().Unix(), "exp": p.Now().Add(time.Hour).Unix(),
 	}
 	maps.Copy(claims, g.user.IDToken)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: p.key},

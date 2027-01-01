@@ -39,6 +39,10 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 		pool.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
+	if err := checkRole(ctx, pool); err != nil {
+		pool.Close()
+		return nil, err
+	}
 	if err := migrate(ctx, pool); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("migrate database: %w", err)
@@ -85,6 +89,20 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// checkRole refuses roles to which Postgres does not apply row-level security,
+// because the barrier between tenants would be missing without any sign of it.
+func checkRole(ctx context.Context, pool *pgxpool.Pool) error {
+	var bypasses bool
+	err := pool.QueryRow(ctx, "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user").Scan(&bypasses)
+	if err != nil {
+		return fmt.Errorf("check database role: %w", err)
+	}
+	if bypasses {
+		return errors.New("the database role is a superuser or has BYPASSRLS, which would switch off row-level security: use an ordinary role that owns the database")
 	}
 	return nil
 }

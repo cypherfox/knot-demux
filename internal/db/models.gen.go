@@ -7,20 +7,45 @@ package db
 import (
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
 )
 
-type Session struct {
-	TokenHash []byte
-	UserID    pgtype.UUID
+type Invitation struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Email     string
 	ExpiresAt time.Time
 }
 
-type User struct {
-	ID        pgtype.UUID
-	Issuer    string
-	Subject   string
-	CreatedAt time.Time
+type Membership struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	Role     string
+}
+
+type Session struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+type Tenant struct {
+	ID        uuid.UUID
 	Name      string
-	Email     string
+	CreatedAt time.Time
+}
+
+type TenantCreation struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+type User struct {
+	ID            uuid.UUID
+	Issuer        string
+	Subject       string
+	CreatedAt     time.Time
+	Name          string
+	Email         string
+	EmailVerified bool
 }

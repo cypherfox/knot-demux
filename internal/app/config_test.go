@@ -39,6 +39,7 @@ func TestConfigDefaults(t *testing.T) {
 			ClientID: "demux",
 			Scopes:   []string{"openid", "profile", "email"},
 		},
+		MaxTenantsPerUser: 10,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
@@ -47,17 +48,18 @@ func TestConfigDefaults(t *testing.T) {
 
 func TestConfigReadsOptionalSettings(t *testing.T) {
 	cfg, err := app.LoadConfig(with(map[string]string{
-		"DEMUX_ADDR":                "127.0.0.1:9000",
-		"DEMUX_PUBLIC_URL":          "http://demux/",
-		"DEMUX_OIDC_CLIENT_SECRET":  "s3cret",
-		"DEMUX_OIDC_SCOPES":         "openid groups",
-		"DEMUX_OIDC_REQUIRED_CLAIM": "groups",
-		"DEMUX_OIDC_REQUIRED_VALUE": "demux",
+		"DEMUX_ADDR":                 "127.0.0.1:9000",
+		"DEMUX_PUBLIC_URL":           "http://demux/",
+		"DEMUX_OIDC_CLIENT_SECRET":   "s3cret",
+		"DEMUX_OIDC_SCOPES":          "openid groups",
+		"DEMUX_OIDC_REQUIRED_CLAIM":  "groups",
+		"DEMUX_OIDC_REQUIRED_VALUE":  "demux",
+		"DEMUX_MAX_TENANTS_PER_USER": "3",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
+	if cfg.MaxTenantsPerUser != 3 || cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
 		Issuer: "https://idp.example.com", ClientID: "demux", ClientSecret: "s3cret",
 		Scopes: []string{"openid", "groups"}, RequiredClaim: "groups", RequiredValue: "demux",
 	}) {
@@ -79,6 +81,8 @@ func TestConfigRejects(t *testing.T) {
 		"scopes without openid": {map[string]string{"DEMUX_OIDC_SCOPES": "profile"}, "DEMUX_OIDC_SCOPES"},
 		// Half a rule must not silently let everyone in.
 		"claim without value": {map[string]string{"DEMUX_OIDC_REQUIRED_CLAIM": "groups"}, "DEMUX_OIDC_REQUIRED_VALUE"},
+		"limit is no number":  {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "many"}, "DEMUX_MAX_TENANTS_PER_USER"},
+		"limit is negative":   {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "-1"}, "DEMUX_MAX_TENANTS_PER_USER"},
 		"value without claim": {map[string]string{"DEMUX_OIDC_REQUIRED_VALUE": "demux"}, "DEMUX_OIDC_REQUIRED_CLAIM"},
 	} {
 		t.Run(name, func(t *testing.T) {

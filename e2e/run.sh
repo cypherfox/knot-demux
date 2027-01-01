@@ -142,8 +142,8 @@ install_zitadel() {
     --values e2e/values/zitadel.yaml --wait --timeout 4m
 }
 
-# Registers demux in Zitadel and creates two users, of whom only alice has the
-# role that demux requires. The client's ID and secret go to a values file.
+# Registers demux in Zitadel and creates three users, of whom only bob lacks
+# the role that demux requires. The client's ID and secret go to a values file.
 provision_zitadel() {
   local token forward port policy project user id
   token=$(k get secret iam-admin-pat -o jsonpath='{.data.pat}' | base64 -d)
@@ -200,14 +200,14 @@ provision_zitadel() {
     "devMode": true
   }' | jq -e '{oidc: {clientId: (.clientId // error), clientSecret: (.clientSecret // error)}}' >"$logs/demux-client.json"
 
-  for user in alice bob; do
+  for user in alice bob carol; do
     id=$(zitadel POST /v2/users/human "$(jq -n --arg name "$user" '{
       username: $name,
       profile: {givenName: ($name[:1] | ascii_upcase + $name[1:]), familyName: "Example"},
       email: {email: ($name + "@example.com"), isVerified: true},
       password: {password: "Password1!", changeRequired: false}
     }')" | jq -er .userId)
-    [[ $user != alice ]] || zitadel POST "/management/v1/users/$id/grants" \
+    [[ $user == bob ]] || zitadel POST "/management/v1/users/$id/grants" \
       "{\"projectId\": \"$project\", \"roleKeys\": [\"demux-user\"]}"
   done
 }

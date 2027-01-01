@@ -12,7 +12,8 @@ image:
 replicaCount: 1
 
 # Postgres. Set url, or name an existing Secret that holds it. The role must own
-# the database and must not be a superuser.
+# the database. Demux refuses superusers and roles with BYPASSRLS, because
+# row-level security, which separates the tenants, does not apply to them.
 database:
   url: ""
   existingSecretName: ""
@@ -36,6 +37,10 @@ oidc:
   # groups and demux-users. Leave both empty to let in every user.
   requiredClaim: ""
   requiredValue: ""
+
+limits:
+  # How many existing tenants each user may have created.
+  tenantsPerUser: 10
 
 service:
   type: ClusterIP

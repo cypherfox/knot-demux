@@ -9,8 +9,66 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
 )
+
+const addMember = `-- name: AddMember :exec
+INSERT INTO memberships (tenant_id, user_id, role) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id, user_id) DO NOTHING
+`
+
+type AddMemberParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	Role     string
+}
+
+func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
+	_, err := q.db.Exec(ctx, addMember, arg.TenantID, arg.UserID, arg.Role)
+	return err
+}
+
+const changeRole = `-- name: ChangeRole :exec
+UPDATE memberships SET role = $3 WHERE tenant_id = $1 AND user_id = $2
+`
+
+type ChangeRoleParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	Role     string
+}
+
+func (q *Queries) ChangeRole(ctx context.Context, arg ChangeRoleParams) error {
+	_, err := q.db.Exec(ctx, changeRole, arg.TenantID, arg.UserID, arg.Role)
+	return err
+}
+
+const countCreatedTenants = `-- name: CountCreatedTenants :one
+SELECT count(*) FROM tenant_creations WHERE user_id = $1
+`
+
+func (q *Queries) CountCreatedTenants(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countCreatedTenants, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countOtherAdmins = `-- name: CountOtherAdmins :one
+SELECT count(*) FROM memberships WHERE tenant_id = $1 AND user_id <> $2 AND role = 'admin'
+`
+
+type CountOtherAdminsParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+func (q *Queries) CountOtherAdmins(ctx context.Context, arg CountOtherAdminsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOtherAdmins, arg.TenantID, arg.UserID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
 
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
@@ -18,12 +76,26 @@ INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
 
 type CreateSessionParams struct {
 	TokenHash []byte
-	UserID    pgtype.UUID
+	UserID    uuid.UUID
 	ExpiresAt time.Time
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	return err
+}
+
+const createTenant = `-- name: CreateTenant :exec
+INSERT INTO tenants (id, name) VALUES ($1, $2)
+`
+
+type CreateTenantParams struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) error {
+	_, err := q.db.Exec(ctx, createTenant, arg.ID, arg.Name)
 	return err
 }
 
@@ -45,6 +117,15 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
+const deleteTenant = `-- name: DeleteTenant :exec
+DELETE FROM tenants WHERE id = $1
+`
+
+func (q *Queries) DeleteTenant(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteTenant, id)
+	return err
+}
+
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
 DELETE FROM sessions USING users
 WHERE users.id = sessions.user_id AND users.issuer = $1 AND users.subject = $2
@@ -60,8 +141,76 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessions
 	return err
 }
 
+const enterOwnTenants = `-- name: EnterOwnTenants :exec
+SELECT set_config('demux.tenant_ids', coalesce(array_agg(tenant_id), '{}')::text, true)
+FROM memberships WHERE user_id = $1
+`
+
+func (q *Queries) EnterOwnTenants(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, enterOwnTenants, userID)
+	return err
+}
+
+const enterTenant = `-- name: EnterTenant :exec
+SELECT set_config('demux.tenant_ids', array_append(current_tenant_ids(), $1::uuid)::text, true)
+`
+
+// Adds a tenant that the user is about to join. Check first that they may.
+func (q *Queries) EnterTenant(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, enterTenant, tenantID)
+	return err
+}
+
+const enterUser = `-- name: EnterUser :exec
+
+SELECT set_config('demux.user_id', $1::uuid::text, true),
+       set_config('demux.email', $2::text, true)
+`
+
+type EnterUserParams struct {
+	UserID        uuid.UUID
+	VerifiedEmail string
+}
+
+// The queries below touch tenant data. Run them through apiServer.asUser, or
+// row-level security hides every row.
+func (q *Queries) EnterUser(ctx context.Context, arg EnterUserParams) error {
+	_, err := q.db.Exec(ctx, enterUser, arg.UserID, arg.VerifiedEmail)
+	return err
+}
+
+const getMember = `-- name: GetMember :one
+SELECT users.id, users.name, users.email, memberships.role
+FROM memberships JOIN users ON users.id = memberships.user_id
+WHERE memberships.tenant_id = $1 AND memberships.user_id = $2
+`
+
+type GetMemberParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+type GetMemberRow struct {
+	ID    uuid.UUID
+	Name  string
+	Email string
+	Role  string
+}
+
+func (q *Queries) GetMember(ctx context.Context, arg GetMemberParams) (GetMemberRow, error) {
+	row := q.db.QueryRow(ctx, getMember, arg.TenantID, arg.UserID)
+	var i GetMemberRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.Role,
+	)
+	return i, err
+}
+
 const getSessionUser = `-- name: GetSessionUser :one
-SELECT users.id, users.name, users.email
+SELECT users.id, users.name, users.email, users.email_verified
 FROM sessions JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = $1 AND sessions.expires_at > $2::timestamptz
 `
@@ -72,40 +221,347 @@ type GetSessionUserParams struct {
 }
 
 type GetSessionUserRow struct {
-	ID    pgtype.UUID
-	Name  string
-	Email string
+	ID            uuid.UUID
+	Name          string
+	Email         string
+	EmailVerified bool
 }
 
 func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) (GetSessionUserRow, error) {
 	row := q.db.QueryRow(ctx, getSessionUser, arg.TokenHash, arg.Now)
 	var i GetSessionUserRow
-	err := row.Scan(&i.ID, &i.Name, &i.Email)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+	)
+	return i, err
+}
+
+const getTenant = `-- name: GetTenant :one
+SELECT tenants.id, tenants.name, memberships.role
+FROM tenants JOIN memberships ON memberships.tenant_id = tenants.id
+WHERE tenants.id = $1 AND memberships.user_id = $2
+`
+
+type GetTenantParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+type GetTenantRow struct {
+	ID   uuid.UUID
+	Name string
+	Role string
+}
+
+func (q *Queries) GetTenant(ctx context.Context, arg GetTenantParams) (GetTenantRow, error) {
+	row := q.db.QueryRow(ctx, getTenant, arg.ID, arg.UserID)
+	var i GetTenantRow
+	err := row.Scan(&i.ID, &i.Name, &i.Role)
+	return i, err
+}
+
+const isMemberEmail = `-- name: IsMemberEmail :one
+SELECT EXISTS (
+    SELECT 1 FROM memberships JOIN users ON users.id = memberships.user_id
+    WHERE memberships.tenant_id = $1 AND lower(users.email) = $2::text AND users.email_verified
+)
+`
+
+type IsMemberEmailParams struct {
+	TenantID uuid.UUID
+	Email    string
+}
+
+func (q *Queries) IsMemberEmail(ctx context.Context, arg IsMemberEmailParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isMemberEmail, arg.TenantID, arg.Email)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const listInvitationsTo = `-- name: ListInvitationsTo :many
+SELECT invitations.id, tenants.name AS tenant_name, invitations.expires_at
+FROM invitations JOIN tenants ON tenants.id = invitations.tenant_id
+WHERE invitations.email = $1 AND invitations.expires_at > $2::timestamptz
+ORDER BY lower(tenants.name), invitations.id
+`
+
+type ListInvitationsToParams struct {
+	Email string
+	Now   time.Time
+}
+
+type ListInvitationsToRow struct {
+	ID         uuid.UUID
+	TenantName string
+	ExpiresAt  time.Time
+}
+
+func (q *Queries) ListInvitationsTo(ctx context.Context, arg ListInvitationsToParams) ([]ListInvitationsToRow, error) {
+	rows, err := q.db.Query(ctx, listInvitationsTo, arg.Email, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvitationsToRow
+	for rows.Next() {
+		var i ListInvitationsToRow
+		if err := rows.Scan(&i.ID, &i.TenantName, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMembers = `-- name: ListMembers :many
+SELECT users.id, users.name, users.email, memberships.role
+FROM memberships JOIN users ON users.id = memberships.user_id
+WHERE memberships.tenant_id = $1
+ORDER BY lower(users.name), users.id
+`
+
+type ListMembersRow struct {
+	ID    uuid.UUID
+	Name  string
+	Email string
+	Role  string
+}
+
+func (q *Queries) ListMembers(ctx context.Context, tenantID uuid.UUID) ([]ListMembersRow, error) {
+	rows, err := q.db.Query(ctx, listMembers, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMembersRow
+	for rows.Next() {
+		var i ListMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Email,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantInvitations = `-- name: ListTenantInvitations :many
+SELECT id, email, expires_at FROM invitations
+WHERE tenant_id = $1 AND expires_at > $2::timestamptz
+ORDER BY email
+`
+
+type ListTenantInvitationsParams struct {
+	TenantID uuid.UUID
+	Now      time.Time
+}
+
+type ListTenantInvitationsRow struct {
+	ID        uuid.UUID
+	Email     string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) ListTenantInvitations(ctx context.Context, arg ListTenantInvitationsParams) ([]ListTenantInvitationsRow, error) {
+	rows, err := q.db.Query(ctx, listTenantInvitations, arg.TenantID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTenantInvitationsRow
+	for rows.Next() {
+		var i ListTenantInvitationsRow
+		if err := rows.Scan(&i.ID, &i.Email, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenants = `-- name: ListTenants :many
+SELECT tenants.id, tenants.name, memberships.role
+FROM tenants JOIN memberships ON memberships.tenant_id = tenants.id
+WHERE memberships.user_id = $1
+ORDER BY lower(tenants.name), tenants.id
+`
+
+type ListTenantsRow struct {
+	ID   uuid.UUID
+	Name string
+	Role string
+}
+
+func (q *Queries) ListTenants(ctx context.Context, userID uuid.UUID) ([]ListTenantsRow, error) {
+	rows, err := q.db.Query(ctx, listTenants, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTenantsRow
+	for rows.Next() {
+		var i ListTenantsRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockTenant = `-- name: LockTenant :exec
+SELECT 1 FROM tenants WHERE id = $1 FOR UPDATE
+`
+
+// Makes changes to the members of a tenant take turns.
+func (q *Queries) LockTenant(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockTenant, id)
+	return err
+}
+
+const lockUser = `-- name: LockUser :exec
+SELECT 1 FROM users WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockUser, id)
+	return err
+}
+
+const recordTenantCreation = `-- name: RecordTenantCreation :exec
+INSERT INTO tenant_creations (tenant_id, user_id) VALUES ($1, $2)
+`
+
+type RecordTenantCreationParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+func (q *Queries) RecordTenantCreation(ctx context.Context, arg RecordTenantCreationParams) error {
+	_, err := q.db.Exec(ctx, recordTenantCreation, arg.TenantID, arg.UserID)
+	return err
+}
+
+const removeMember = `-- name: RemoveMember :exec
+DELETE FROM memberships WHERE tenant_id = $1 AND user_id = $2
+`
+
+type RemoveMemberParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+}
+
+func (q *Queries) RemoveMember(ctx context.Context, arg RemoveMemberParams) error {
+	_, err := q.db.Exec(ctx, removeMember, arg.TenantID, arg.UserID)
+	return err
+}
+
+const saveInvitation = `-- name: SaveInvitation :one
+INSERT INTO invitations (tenant_id, email, expires_at) VALUES ($1, $2, $3)
+ON CONFLICT (tenant_id, email) DO UPDATE SET expires_at = excluded.expires_at
+RETURNING id, email, expires_at
+`
+
+type SaveInvitationParams struct {
+	TenantID  uuid.UUID
+	Email     string
+	ExpiresAt time.Time
+}
+
+type SaveInvitationRow struct {
+	ID        uuid.UUID
+	Email     string
+	ExpiresAt time.Time
+}
+
+func (q *Queries) SaveInvitation(ctx context.Context, arg SaveInvitationParams) (SaveInvitationRow, error) {
+	row := q.db.QueryRow(ctx, saveInvitation, arg.TenantID, arg.Email, arg.ExpiresAt)
+	var i SaveInvitationRow
+	err := row.Scan(&i.ID, &i.Email, &i.ExpiresAt)
 	return i, err
 }
 
 const saveUser = `-- name: SaveUser :one
-INSERT INTO users (issuer, subject, name, email)
-VALUES ($1, $2, $3, $4)
-ON CONFLICT (issuer, subject) DO UPDATE SET name = excluded.name, email = excluded.email
+INSERT INTO users (issuer, subject, name, email, email_verified)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (issuer, subject) DO UPDATE
+SET name = excluded.name, email = excluded.email, email_verified = excluded.email_verified
 RETURNING id
 `
 
 type SaveUserParams struct {
-	Issuer  string
-	Subject string
-	Name    string
-	Email   string
+	Issuer        string
+	Subject       string
+	Name          string
+	Email         string
+	EmailVerified bool
 }
 
-func (q *Queries) SaveUser(ctx context.Context, arg SaveUserParams) (pgtype.UUID, error) {
+func (q *Queries) SaveUser(ctx context.Context, arg SaveUserParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, saveUser,
 		arg.Issuer,
 		arg.Subject,
 		arg.Name,
 		arg.Email,
+		arg.EmailVerified,
 	)
-	var id pgtype.UUID
+	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const takeInvitation = `-- name: TakeInvitation :one
+DELETE FROM invitations
+WHERE id = $1 AND email = $2 AND expires_at > $3::timestamptz
+RETURNING tenant_id
+`
+
+type TakeInvitationParams struct {
+	ID    uuid.UUID
+	Email string
+	Now   time.Time
+}
+
+func (q *Queries) TakeInvitation(ctx context.Context, arg TakeInvitationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, takeInvitation, arg.ID, arg.Email, arg.Now)
+	var tenant_id uuid.UUID
+	err := row.Scan(&tenant_id)
+	return tenant_id, err
+}
+
+const withdrawInvitation = `-- name: WithdrawInvitation :execrows
+DELETE FROM invitations WHERE tenant_id = $1 AND id = $2
+`
+
+type WithdrawInvitationParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) WithdrawInvitation(ctx context.Context, arg WithdrawInvitationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, withdrawInvitation, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -33,7 +33,203 @@ paths:
               schema: { $ref: "#/components/schemas/LoggedOut" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /tenants:
+    get:
+      operationId: listTenants
+      summary: List the tenants you belong to
+      responses:
+        "200":
+          description: Your tenants by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Tenant" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTenant
+      summary: Create a tenant and become its admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewTenant" }
+      responses:
+        "201":
+          description: The new tenant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tenant" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: getTenant
+      summary: Show a tenant
+      responses:
+        "200":
+          description: The tenant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tenant" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTenant
+      summary: Delete a tenant and everything in it (admins)
+      responses:
+        "204":
+          description: The tenant is gone
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/members:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: listMembers
+      summary: List the members of a tenant
+      responses:
+        "200":
+          description: The members by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Member" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/members/{user_id}:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+      - { $ref: "#/components/parameters/user_id" }
+    patch:
+      operationId: changeMember
+      summary: Change a member's role (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MemberChange" }
+      responses:
+        "200":
+          description: The changed member
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Member" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeMember
+      summary: Remove a member (admins), or leave the tenant
+      responses:
+        "204":
+          description: The member is gone
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/invitations:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: listTenantInvitations
+      summary: List the open invitations of a tenant (admins)
+      responses:
+        "200":
+          description: The invitations by email address
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TenantInvitation" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createInvitation
+      summary: Invite the holder of an email address (admins)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewInvitation" }
+      responses:
+        "201":
+          description: The invitation. An open one for the same address is renewed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantInvitation" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/invitations/{invitation_id}:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+      - { $ref: "#/components/parameters/invitation_id" }
+    delete:
+      operationId: withdrawInvitation
+      summary: Withdraw an invitation (admins)
+      responses:
+        "204":
+          description: The invitation is gone
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /invitations:
+    get:
+      operationId: listMyInvitations
+      summary: List the open invitations to your verified email address
+      responses:
+        "200":
+          description: Your invitations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MyInvitation" }
+        "401": { $ref: "#/components/responses/Error" }
+  /invitations/{invitation_id}:
+    parameters:
+      - { $ref: "#/components/parameters/invitation_id" }
+    delete:
+      operationId: declineInvitation
+      summary: Decline an invitation to you
+      responses:
+        "204":
+          description: The invitation is gone
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /invitations/{invitation_id}/accept:
+    parameters:
+      - { $ref: "#/components/parameters/invitation_id" }
+    post:
+      operationId: acceptInvitation
+      summary: Accept an invitation to you
+      responses:
+        "200":
+          description: The tenant you now belong to
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tenant" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 components:
+  parameters:
+    tenant_id: { name: tenant_id, in: path, required: true, schema: { type: string, format: uuid } }
+    user_id: { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
+    invitation_id: { name: invitation_id, in: path, required: true, schema: { type: string, format: uuid } }
   securitySchemes:
     session:
       type: apiKey
@@ -56,14 +252,18 @@ components:
           description: Send this in the X-CSRF-Token header with every change.
     User:
       type: object
-      required: [name, email]
+      required: [id, name, email, email_verified]
       properties:
+        id: { type: string, format: uuid }
         name:
           type: string
           description: The name to show. Never empty.
         email:
           type: string
           description: Empty if the identity provider does not share it.
+        email_verified:
+          type: boolean
+          description: Only a verified address receives invitations.
     LoggedOut:
       type: object
       required: [redirect_url]
@@ -73,6 +273,53 @@ components:
           description: >-
             Where the browser should go next. This ends the session at the
             identity provider too, if the provider supports it.
+    Role:
+      type: string
+      enum: [admin, member]
+    Tenant:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+    NewTenant:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+    Member:
+      type: object
+      required: [user_id, name, email, role]
+      properties:
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+    MemberChange:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/Role" }
+    NewInvitation:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, maxLength: 254 }
+    TenantInvitation:
+      type: object
+      required: [id, email, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        expires_at: { type: string, format: date-time }
+    MyInvitation:
+      type: object
+      required: [id, tenant_name, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        tenant_name: { type: string }
+        expires_at: { type: string, format: date-time }
     Error:
       type: object
       required: [error]
