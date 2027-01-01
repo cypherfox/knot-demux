@@ -1,0 +1,22 @@
+# Passwords here protect nothing: the instance lives only as long as a run.
+replicaCount: 1
+zitadel:
+  masterkey: e2e-masterkey-of-32-characters-x
+  configmapConfig:
+    ExternalDomain: zitadel
+    ExternalPort: 8080
+    ExternalSecure: false
+    # The login built into Zitadel shares the issuer's address. The separate
+    # login app would need an ingress in front of both.
+    DefaultInstance:
+      Features:
+        LoginV2:
+          Required: false
+login:
+  enabled: false
+# Deleting the namespace already cleans up.
+cleanupJob:
+  enabled: false
+env:
+  - name: ZITADEL_DATABASE_POSTGRES_DSN
+    value: postgres://zitadel:zitadel@postgres:5432/zitadel?sslmode=disable

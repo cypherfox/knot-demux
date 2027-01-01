@@ -1,0 +1,54 @@
+# One throwaway Postgres for Zitadel, Knot and demux. Data and passwords live
+# only as long as the namespace.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  init.sql: |
+    CREATE ROLE zitadel LOGIN PASSWORD 'zitadel';
+    CREATE DATABASE zitadel OWNER zitadel;
+    CREATE ROLE knot LOGIN PASSWORD 'knot';
+    CREATE DATABASE knot OWNER knot;
+    -- Not a superuser: superusers bypass row-level security.
+    CREATE ROLE demux LOGIN PASSWORD 'demux';
+    CREATE DATABASE demux OWNER demux;
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels: { app: postgres }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          args: ["-c", "max_connections=300", "-c", "fsync=off"]
+          env:
+            - { name: POSTGRES_PASSWORD, value: postgres }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe:
+            # Over TCP, because the init phase listens only on the socket.
+            exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, demux] }
+            periodSeconds: 1
+          volumeMounts:
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+            - { name: data, mountPath: /var/lib/postgresql }
+      volumes:
+        - name: init
+          configMap: { name: postgres-init }
+        - name: data
+          emptyDir: {}

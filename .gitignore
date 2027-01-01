@@ -32,3 +32,13 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Frontend build (the placeholder keeps the Go embed working)
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# e2e harness: kubeconfig of the local kind cluster, logs of runs
+.e2e/
+
+/bin/

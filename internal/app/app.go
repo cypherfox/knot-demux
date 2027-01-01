@@ -1,0 +1,108 @@
+// Package app assembles and runs the knot-demux server.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// shutdownTimeout is how long running requests may take to finish. It stays
+// below Kubernetes' default grace period of 30 seconds.
+const shutdownTimeout = 20 * time.Second
+
+// databaseWait is how long a starting server waits for its database.
+const databaseWait = 30 * time.Second
+
+// Server is a knot-demux replica that is listening but not yet serving.
+type Server struct {
+	ln   net.Listener
+	pool *pgxpool.Pool
+	http *http.Server
+}
+
+// New migrates the database and starts listening. The caller must call Serve
+// or Close. assets is the built frontend.
+func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Server, error) {
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("configure database: %w", err)
+	}
+	if err := waitForDatabase(ctx, pool, log); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect to database: %w", err)
+	}
+	if err := migrate(ctx, pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("migrate database: %w", err)
+	}
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Server{
+		ln:   ln,
+		pool: pool,
+		http: &http.Server{
+			Handler:           routes(pool, assets, log),
+			ReadHeaderTimeout: 10 * time.Second,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		},
+	}, nil
+}
+
+// Addr is the address the server listens on.
+func (s *Server) Addr() string { return s.ln.Addr().String() }
+
+// Close releases a server that was never served.
+func (s *Server) Close() error {
+	s.pool.Close()
+	return s.ln.Close()
+}
+
+// Serve handles requests until ctx ends, then lets running requests finish.
+func (s *Server) Serve(ctx context.Context) error {
+	defer s.pool.Close()
+	failed := make(chan error, 1)
+	go func() { failed <- s.http.Serve(s.ln) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := s.http.Shutdown(stop); err != nil {
+		return err
+	}
+	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// waitForDatabase retries until the database answers, ctx ends or
+// databaseWait is over. It returns the last connection error.
+func waitForDatabase(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
+	deadline := time.Now().Add(databaseWait)
+	for {
+		err := pool.Ping(ctx)
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		log.Warn("waiting for the database", "error", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}

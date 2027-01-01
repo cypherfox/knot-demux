@@ -1,0 +1,5 @@
+# Two replicas, because they must work without coordinating (ADR 0003).
+replicaCount: 2
+fullnameOverride: demux
+database:
+  url: postgres://demux:demux@postgres:5432/demux?sslmode=disable
