@@ -1,0 +1,7 @@
+.git
+.e2e
+docs
+deploy
+e2e
+**/node_modules
+web/dist

@@ -1,0 +1,5 @@
+database:
+  url: postgres://knot:knot@postgres:5432/knot?sslmode=disable
+session:
+  key: e2e-session-key-of-32-characters
+baseUrl: http://knot

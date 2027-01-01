@@ -1,0 +1,7 @@
+apiVersion: v2
+name: knot-demux
+description: Forwards Knot page events to the sinks of its tenants
+type: application
+version: 0.1.0
+appVersion: 0.1.0
+home: https://github.com/cypherfox/knot-demux

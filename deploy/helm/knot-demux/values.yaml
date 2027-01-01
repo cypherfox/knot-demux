@@ -1,0 +1,37 @@
+# Replaces the generated resource names.
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/cypherfox/knot-demux
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# Replicas do not coordinate: each one opens its own connection to every target.
+replicaCount: 1
+
+# Postgres. Set url, or name an existing Secret that holds it. The role must own
+# the database and must not be a superuser.
+database:
+  url: ""
+  existingSecretName: ""
+  existingSecretKey: url
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: demux.example.com
+  tls: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
