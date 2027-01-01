@@ -46,6 +46,8 @@ spec:
                   {{- end }}
             - name: DEMUX_PUBLIC_URL
               value: {{ required "set publicUrl" .Values.publicUrl | quote }}
+            - name: DEMUX_KNOT_URL
+              value: {{ required "set knot.url" .Values.knot.url | quote }}
             {{- with .Values.oidc }}
             - name: DEMUX_OIDC_ISSUER
               value: {{ required "set oidc.issuer" .issuer | quote }}
@@ -69,6 +71,8 @@ spec:
               value: {{ .Values.limits.tenantsPerUser | quote }}
             - name: DEMUX_MAX_SINKS_PER_TENANT
               value: {{ .Values.limits.sinksPerTenant | quote }}
+            - name: DEMUX_MAX_SUBSCRIPTIONS_PER_SINK
+              value: {{ .Values.limits.subscriptionsPerSink | quote }}
             - name: DEMUX_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef:

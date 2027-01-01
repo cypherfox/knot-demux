@@ -24,6 +24,11 @@ database:
 # <publicUrl>/ as post-logout redirect URI.
 publicUrl: ""
 
+# Your Knot instance, as demux reaches it, such as https://knot.example.com.
+# Demux reads pages there with the API keys that users enter.
+knot:
+  url: ""
+
 oidc:
   issuer: ""
   clientId: ""
@@ -42,10 +47,11 @@ limits:
   # How many existing tenants each user may have created.
   tenantsPerUser: 10
   sinksPerTenant: 50
+  subscriptionsPerSink: 500
 
-# Protects the tokens of sinks in the database: 32 bytes in base64, for example
+# Protects the tokens of sinks and the Knot keys of users in the database: 32 bytes in base64, for example
 # from `openssl rand -base64 32`. Set key, or name an existing Secret that holds
-# it. Keep a copy: without the key, stored tokens cannot be read any more.
+# it. Keep a copy: without the key, stored tokens and keys cannot be read any more.
 encryption:
   key: ""
   existingSecretName: ""

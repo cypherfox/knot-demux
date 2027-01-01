@@ -49,9 +49,40 @@ func (e SinkType) Valid() bool {
 	}
 }
 
+// Defines values for SubscriptionsTitles.
+const (
+	KeyRejected SubscriptionsTitles = "key_rejected"
+	NoKey       SubscriptionsTitles = "no_key"
+	Shown       SubscriptionsTitles = "shown"
+	Unavailable SubscriptionsTitles = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the SubscriptionsTitles enum.
+func (e SubscriptionsTitles) Valid() bool {
+	switch e {
+	case KeyRejected:
+		return true
+	case NoKey:
+		return true
+	case Shown:
+		return true
+	case Unavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
+}
+
+// KnotKey defines model for KnotKey.
+type KnotKey struct {
+	// ExpiresOn As entered by the user. Left out if the key never expires.
+	ExpiresOn *openapi_types.Date `json:"expires_on,omitempty"`
+	Stored    bool                `json:"stored"`
 }
 
 // LoggedOut defines model for LoggedOut.
@@ -85,6 +116,13 @@ type NewInvitation struct {
 	Email string `json:"email"`
 }
 
+// NewKnotKey Give either expires_on or never_expires, because Knot does not let demux read the expiry date of a key.
+type NewKnotKey struct {
+	ExpiresOn    *openapi_types.Date `json:"expires_on,omitempty"`
+	Key          string              `json:"key"`
+	NeverExpires *bool               `json:"never_expires,omitempty"`
+}
+
 // NewSink defines model for NewSink.
 type NewSink struct {
 	Name string `json:"name"`
@@ -102,6 +140,19 @@ type NewSink struct {
 // NewTenant defines model for NewTenant.
 type NewTenant struct {
 	Name string `json:"name"`
+}
+
+// Page defines model for Page.
+type Page struct {
+	Icon *string            `json:"icon,omitempty"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// ParentHidden Whether the page has a parent that you cannot see.
+	ParentHidden bool `json:"parent_hidden"`
+
+	// ParentId Left out for pages at the top level and if you cannot see the parent.
+	ParentId *openapi_types.UUID `json:"parent_id,omitempty"`
+	Title    string              `json:"title"`
 }
 
 // Role defines model for Role.
@@ -139,6 +190,43 @@ type SinkChange struct {
 
 // SinkType How events are delivered. knot-websocket works like Knot's own change event hook.
 type SinkType string
+
+// Subscription defines model for Subscription.
+type Subscription struct {
+	// AddedBy The name of the member whose access to Knot the subscription uses.
+	AddedBy string             `json:"added_by"`
+	Icon    *string            `json:"icon,omitempty"`
+	PageId  openapi_types.UUID `json:"page_id"`
+
+	// Subtree Whether the pages below are included.
+	Subtree bool `json:"subtree"`
+
+	// Title Left out if you cannot see the page.
+	Title *string `json:"title,omitempty"`
+}
+
+// SubscriptionChanges defines model for SubscriptionChanges.
+type SubscriptionChanges struct {
+	// Remove Pages to stop following. This needs no key.
+	Remove *[]openapi_types.UUID `json:"remove,omitempty"`
+
+	// Set Pages to follow. You must be able to see them, and your key is used for them from now on.
+	Set *[]struct {
+		PageId  openapi_types.UUID `json:"page_id"`
+		Subtree bool               `json:"subtree"`
+	} `json:"set,omitempty"`
+}
+
+// Subscriptions defines model for Subscriptions.
+type Subscriptions struct {
+	Subscriptions []Subscription `json:"subscriptions"`
+
+	// Titles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+	Titles SubscriptionsTitles `json:"titles"`
+}
+
+// SubscriptionsTitles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+type SubscriptionsTitles string
 
 // Tenant defines model for Tenant.
 type Tenant struct {
@@ -179,6 +267,9 @@ type TenantId = openapi_types.UUID
 // UserId defines model for user_id.
 type UserId = openapi_types.UUID
 
+// SetKnotKeyJSONRequestBody defines body for SetKnotKey for application/json ContentType.
+type SetKnotKeyJSONRequestBody = NewKnotKey
+
 // CreateTenantJSONRequestBody defines body for CreateTenant for application/json ContentType.
 type CreateTenantJSONRequestBody = NewTenant
 
@@ -194,6 +285,9 @@ type CreateSinkJSONRequestBody = NewSink
 // ChangeSinkJSONRequestBody defines body for ChangeSink for application/json ContentType.
 type ChangeSinkJSONRequestBody = SinkChange
 
+// ChangeSubscriptionsJSONRequestBody defines body for ChangeSubscriptions for application/json ContentType.
+type ChangeSubscriptionsJSONRequestBody = SubscriptionChanges
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListMyInvitations List the open invitations to your verified email address
@@ -205,6 +299,18 @@ type ServerInterface interface {
 	// AcceptInvitation Accept an invitation to you
 	// (POST /invitations/{invitation_id}/accept)
 	AcceptInvitation(w http.ResponseWriter, r *http.Request, invitationId InvitationId)
+	// DeleteKnotKey Delete your Knot key
+	// (DELETE /knot-key)
+	DeleteKnotKey(w http.ResponseWriter, r *http.Request)
+	// GetKnotKey Show whether you have stored a Knot key
+	// (GET /knot-key)
+	GetKnotKey(w http.ResponseWriter, r *http.Request)
+	// SetKnotKey Check a Knot key with Knot and store it in place of the old one
+	// (PUT /knot-key)
+	SetKnotKey(w http.ResponseWriter, r *http.Request)
+	// ListPages List the pages you can see in Knot
+	// (GET /pages)
+	ListPages(w http.ResponseWriter, r *http.Request)
 	// DeleteSession Log out
 	// (DELETE /session)
 	DeleteSession(w http.ResponseWriter, r *http.Request)
@@ -256,6 +362,12 @@ type ServerInterface interface {
 	// ChangeSink Change a sink
 	// (PATCH /tenants/{tenant_id}/sinks/{sink_id})
 	ChangeSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
+	// ListSubscriptions List the pages a sink follows
+	// (GET /tenants/{tenant_id}/sinks/{sink_id}/subscriptions)
+	ListSubscriptions(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
+	// ChangeSubscriptions Add, change and remove subscriptions. Either all changes are made or none.
+	// (PATCH /tenants/{tenant_id}/sinks/{sink_id}/subscriptions)
+	ChangeSubscriptions(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -324,6 +436,62 @@ func (siw *ServerInterfaceWrapper) AcceptInvitation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcceptInvitation(w, r, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteKnotKey operation middleware
+func (siw *ServerInterfaceWrapper) DeleteKnotKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteKnotKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetKnotKey operation middleware
+func (siw *ServerInterfaceWrapper) GetKnotKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKnotKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetKnotKey operation middleware
+func (siw *ServerInterfaceWrapper) SetKnotKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetKnotKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPages operation middleware
+func (siw *ServerInterfaceWrapper) ListPages(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPages(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -781,6 +949,76 @@ func (siw *ServerInterfaceWrapper) ChangeSink(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListSubscriptions operation middleware
+func (siw *ServerInterfaceWrapper) ListSubscriptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId SinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", r.PathValue("sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSubscriptions(w, r, tenantId, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeSubscriptions operation middleware
+func (siw *ServerInterfaceWrapper) ChangeSubscriptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId SinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", r.PathValue("sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeSubscriptions(w, r, tenantId, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -918,6 +1156,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.DeleteSink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.GetSink)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.ChangeSink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}/subscriptions", wrapper.ListSubscriptions)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}/subscriptions", wrapper.ChangeSubscriptions)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/knot-key", wrapper.DeleteKnotKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/knot-key", wrapper.GetKnotKey)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/knot-key", wrapper.SetKnotKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/pages", wrapper.ListPages)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListMyInvitations)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.DeclineInvitation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invitations/{invitation_id}/accept", wrapper.AcceptInvitation)
@@ -1080,6 +1324,225 @@ func (response AcceptInvitation404JSONResponse) VisitAcceptInvitationResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteKnotKeyRequestObject struct {
+}
+
+type DeleteKnotKeyResponseObject interface {
+	VisitDeleteKnotKeyResponse(w http.ResponseWriter) error
+}
+
+type DeleteKnotKey204Response struct {
+}
+
+func (response DeleteKnotKey204Response) VisitDeleteKnotKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteKnotKey401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteKnotKey401JSONResponse) VisitDeleteKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteKnotKey403JSONResponse Error
+
+func (response DeleteKnotKey403JSONResponse) VisitDeleteKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKnotKeyRequestObject struct {
+}
+
+type GetKnotKeyResponseObject interface {
+	VisitGetKnotKeyResponse(w http.ResponseWriter) error
+}
+
+type GetKnotKey200JSONResponse KnotKey
+
+func (response GetKnotKey200JSONResponse) VisitGetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKnotKey401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetKnotKey401JSONResponse) VisitGetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetKnotKeyRequestObject struct {
+	Body *SetKnotKeyJSONRequestBody
+}
+
+type SetKnotKeyResponseObject interface {
+	VisitSetKnotKeyResponse(w http.ResponseWriter) error
+}
+
+type SetKnotKey200JSONResponse KnotKey
+
+func (response SetKnotKey200JSONResponse) VisitSetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetKnotKey400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SetKnotKey400JSONResponse) VisitSetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetKnotKey401JSONResponse Error
+
+func (response SetKnotKey401JSONResponse) VisitSetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetKnotKey403JSONResponse Error
+
+func (response SetKnotKey403JSONResponse) VisitSetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetKnotKey502JSONResponse Error
+
+func (response SetKnotKey502JSONResponse) VisitSetKnotKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPagesRequestObject struct {
+}
+
+type ListPagesResponseObject interface {
+	VisitListPagesResponse(w http.ResponseWriter) error
+}
+
+type ListPages200JSONResponse []Page
+
+func (response ListPages200JSONResponse) VisitListPagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPages401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListPages401JSONResponse) VisitListPagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPages409JSONResponse Error
+
+func (response ListPages409JSONResponse) VisitListPagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPages502JSONResponse Error
+
+func (response ListPages502JSONResponse) VisitListPagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2155,6 +2618,165 @@ func (response ChangeSink404JSONResponse) VisitChangeSinkResponse(w http.Respons
 	return err
 }
 
+type ListSubscriptionsRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	SinkId   SinkId   `json:"sink_id"`
+}
+
+type ListSubscriptionsResponseObject interface {
+	VisitListSubscriptionsResponse(w http.ResponseWriter) error
+}
+
+type ListSubscriptions200JSONResponse Subscriptions
+
+func (response ListSubscriptions200JSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSubscriptions401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListSubscriptions401JSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSubscriptions404JSONResponse Error
+
+func (response ListSubscriptions404JSONResponse) VisitListSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptionsRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	SinkId   SinkId   `json:"sink_id"`
+	Body     *ChangeSubscriptionsJSONRequestBody
+}
+
+type ChangeSubscriptionsResponseObject interface {
+	VisitChangeSubscriptionsResponse(w http.ResponseWriter) error
+}
+
+type ChangeSubscriptions200JSONResponse Subscriptions
+
+func (response ChangeSubscriptions200JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ChangeSubscriptions400JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions401JSONResponse Error
+
+func (response ChangeSubscriptions401JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions403JSONResponse Error
+
+func (response ChangeSubscriptions403JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions404JSONResponse Error
+
+func (response ChangeSubscriptions404JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions409JSONResponse Error
+
+func (response ChangeSubscriptions409JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSubscriptions502JSONResponse Error
+
+func (response ChangeSubscriptions502JSONResponse) VisitChangeSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListMyInvitations List the open invitations to your verified email address
@@ -2166,6 +2788,18 @@ type StrictServerInterface interface {
 	// AcceptInvitation Accept an invitation to you
 	// (POST /invitations/{invitation_id}/accept)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
+	// DeleteKnotKey Delete your Knot key
+	// (DELETE /knot-key)
+	DeleteKnotKey(ctx context.Context, request DeleteKnotKeyRequestObject) (DeleteKnotKeyResponseObject, error)
+	// GetKnotKey Show whether you have stored a Knot key
+	// (GET /knot-key)
+	GetKnotKey(ctx context.Context, request GetKnotKeyRequestObject) (GetKnotKeyResponseObject, error)
+	// SetKnotKey Check a Knot key with Knot and store it in place of the old one
+	// (PUT /knot-key)
+	SetKnotKey(ctx context.Context, request SetKnotKeyRequestObject) (SetKnotKeyResponseObject, error)
+	// ListPages List the pages you can see in Knot
+	// (GET /pages)
+	ListPages(ctx context.Context, request ListPagesRequestObject) (ListPagesResponseObject, error)
 	// DeleteSession Log out
 	// (DELETE /session)
 	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
@@ -2217,6 +2851,12 @@ type StrictServerInterface interface {
 	// ChangeSink Change a sink
 	// (PATCH /tenants/{tenant_id}/sinks/{sink_id})
 	ChangeSink(ctx context.Context, request ChangeSinkRequestObject) (ChangeSinkResponseObject, error)
+	// ListSubscriptions List the pages a sink follows
+	// (GET /tenants/{tenant_id}/sinks/{sink_id}/subscriptions)
+	ListSubscriptions(ctx context.Context, request ListSubscriptionsRequestObject) (ListSubscriptionsResponseObject, error)
+	// ChangeSubscriptions Add, change and remove subscriptions. Either all changes are made or none.
+	// (PATCH /tenants/{tenant_id}/sinks/{sink_id}/subscriptions)
+	ChangeSubscriptions(ctx context.Context, request ChangeSubscriptionsRequestObject) (ChangeSubscriptionsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2330,6 +2970,109 @@ func (sh *strictHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AcceptInvitationResponseObject); ok {
 		if err := validResponse.VisitAcceptInvitationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteKnotKey operation middleware
+func (sh *strictHandler) DeleteKnotKey(w http.ResponseWriter, r *http.Request) {
+	var request DeleteKnotKeyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteKnotKey(ctx, request.(DeleteKnotKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteKnotKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteKnotKeyResponseObject); ok {
+		if err := validResponse.VisitDeleteKnotKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetKnotKey operation middleware
+func (sh *strictHandler) GetKnotKey(w http.ResponseWriter, r *http.Request) {
+	var request GetKnotKeyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetKnotKey(ctx, request.(GetKnotKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetKnotKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetKnotKeyResponseObject); ok {
+		if err := validResponse.VisitGetKnotKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetKnotKey operation middleware
+func (sh *strictHandler) SetKnotKey(w http.ResponseWriter, r *http.Request) {
+	var request SetKnotKeyRequestObject
+
+	var body SetKnotKeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetKnotKey(ctx, request.(SetKnotKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetKnotKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetKnotKeyResponseObject); ok {
+		if err := validResponse.VisitSetKnotKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPages operation middleware
+func (sh *strictHandler) ListPages(w http.ResponseWriter, r *http.Request) {
+	var request ListPagesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPages(ctx, request.(ListPagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPagesResponseObject); ok {
+		if err := validResponse.VisitListPagesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2805,6 +3548,67 @@ func (sh *strictHandler) ChangeSink(w http.ResponseWriter, r *http.Request, tena
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeSinkResponseObject); ok {
 		if err := validResponse.VisitChangeSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSubscriptions operation middleware
+func (sh *strictHandler) ListSubscriptions(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId) {
+	var request ListSubscriptionsRequestObject
+
+	request.TenantId = tenantId
+	request.SinkId = sinkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSubscriptions(ctx, request.(ListSubscriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSubscriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSubscriptionsResponseObject); ok {
+		if err := validResponse.VisitListSubscriptionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeSubscriptions operation middleware
+func (sh *strictHandler) ChangeSubscriptions(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId) {
+	var request ChangeSubscriptionsRequestObject
+
+	request.TenantId = tenantId
+	request.SinkId = sinkId
+
+	var body ChangeSubscriptionsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeSubscriptions(ctx, request.(ChangeSubscriptionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeSubscriptions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeSubscriptionsResponseObject); ok {
+		if err := validResponse.VisitChangeSubscriptionsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

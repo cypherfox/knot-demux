@@ -19,6 +19,7 @@ import (
 	"github.com/cypherfox/knot-demux/internal/app"
 	"github.com/cypherfox/knot-demux/internal/testdb"
 	"github.com/cypherfox/knot-demux/internal/testidp"
+	"github.com/cypherfox/knot-demux/internal/testknot"
 )
 
 var alice = testidp.User{
@@ -32,12 +33,13 @@ type demux struct {
 	url   string
 	dbURL string
 	idp   *testidp.IdP
+	knot  *testknot.Knot
 	ahead atomic.Int64 // how far the clock is ahead, in nanoseconds
 }
 
 func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 	t.Helper()
-	d := &demux{t: t, idp: testidp.New(t)}
+	d := &demux{t: t, idp: testidp.New(t), knot: testknot.New(t)}
 	d.dbURL, _ = testdb.New(t)
 
 	// Demux must know its public address before it has a port, so a proxy
@@ -55,13 +57,15 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 
 	d.idp.Now = func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) }
 	cfg := app.Config{
-		Addr:              "127.0.0.1:0",
-		DatabaseURL:       d.dbURL,
-		MaxTenantsPerUser: 10,
-		MaxSinksPerTenant: 50,
-		EncryptionKey:     key,
-		LookupHost:        lookup,
-		PublicURL:         front.URL,
+		Addr:                    "127.0.0.1:0",
+		DatabaseURL:             d.dbURL,
+		MaxTenantsPerUser:       10,
+		MaxSinksPerTenant:       50,
+		MaxSubscriptionsPerSink: 500,
+		KnotURL:                 d.knot.URL,
+		EncryptionKey:           key,
+		LookupHost:              lookup,
+		PublicURL:               front.URL,
 		OIDC: app.OIDCConfig{
 			Issuer:       d.idp.URL,
 			ClientID:     testidp.ClientID,

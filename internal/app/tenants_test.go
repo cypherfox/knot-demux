@@ -448,7 +448,7 @@ func TestOutsidersGet404ForEverythingInATenant(t *testing.T) {
 			tested++
 		}
 	}
-	if tested < 13 {
+	if tested < 15 {
 		t.Errorf("only %d operations tested", tested)
 	}
 	if got := alice.members(docs); got != "alice admin" {
@@ -464,8 +464,11 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	docs := alice.createTenant("docs")
 	alice.invite(docs, "bob@example.com")
 	own := mallory.createTenant("own")
+	d.showPages()
 	for p, tn := range map[*person]tenant{alice: docs, mallory: own} {
-		p.addSink(tn, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
+		s := p.addSink(tn, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
+		p.useKey(aliceKey)
+		p.call(200, "PATCH", "/tenants/"+tn.ID+"/sinks/"+s.ID+"/subscriptions", set(handbook, true))
 	}
 	mallory.invite(own, "bob@example.com")
 
@@ -475,7 +478,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations", "sinks"} {
+	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations", "sinks", "subscriptions"} {
 		for who, want := range map[string]int64{"": 0, mallory.User.ID: 1} {
 			scope := "{}"
 			if who != "" {

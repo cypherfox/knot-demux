@@ -24,6 +24,7 @@ func with(vars map[string]string) func(string) string {
 		"DEMUX_OIDC_ISSUER":    "https://idp.example.com",
 		"DEMUX_OIDC_CLIENT_ID": "demux",
 		"DEMUX_ENCRYPTION_KEY": testKey,
+		"DEMUX_KNOT_URL":       "https://knot.example.com/",
 	}
 	maps.Copy(all, vars)
 	return env(all)
@@ -43,9 +44,11 @@ func TestConfigDefaults(t *testing.T) {
 			ClientID: "demux",
 			Scopes:   []string{"openid", "profile", "email"},
 		},
-		MaxTenantsPerUser: 10,
-		MaxSinksPerTenant: 50,
-		EncryptionKey:     key,
+		MaxTenantsPerUser:       10,
+		MaxSinksPerTenant:       50,
+		MaxSubscriptionsPerSink: 500,
+		KnotURL:                 "https://knot.example.com",
+		EncryptionKey:           key,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
@@ -54,20 +57,21 @@ func TestConfigDefaults(t *testing.T) {
 
 func TestConfigReadsOptionalSettings(t *testing.T) {
 	cfg, err := app.LoadConfig(with(map[string]string{
-		"DEMUX_ADDR":                 "127.0.0.1:9000",
-		"DEMUX_PUBLIC_URL":           "http://demux/",
-		"DEMUX_OIDC_CLIENT_SECRET":   "s3cret",
-		"DEMUX_OIDC_SCOPES":          "openid groups",
-		"DEMUX_OIDC_REQUIRED_CLAIM":  "groups",
-		"DEMUX_OIDC_REQUIRED_VALUE":  "demux",
-		"DEMUX_MAX_TENANTS_PER_USER": "3",
-		"DEMUX_MAX_SINKS_PER_TENANT": "4",
-		"DEMUX_ALLOWED_RECEIVERS":    "receiver.internal, 10.1.0.0/16",
+		"DEMUX_ADDR":                       "127.0.0.1:9000",
+		"DEMUX_PUBLIC_URL":                 "http://demux/",
+		"DEMUX_OIDC_CLIENT_SECRET":         "s3cret",
+		"DEMUX_OIDC_SCOPES":                "openid groups",
+		"DEMUX_OIDC_REQUIRED_CLAIM":        "groups",
+		"DEMUX_OIDC_REQUIRED_VALUE":        "demux",
+		"DEMUX_MAX_TENANTS_PER_USER":       "3",
+		"DEMUX_MAX_SINKS_PER_TENANT":       "4",
+		"DEMUX_MAX_SUBSCRIPTIONS_PER_SINK": "5",
+		"DEMUX_ALLOWED_RECEIVERS":          "receiver.internal, 10.1.0.0/16",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 ||
+	if cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 || cfg.MaxSubscriptionsPerSink != 5 ||
 		cfg.AllowedReceivers.String() != "receiver.internal 10.1.0.0/16" || cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
 		Issuer: "https://idp.example.com", ClientID: "demux", ClientSecret: "s3cret",
 		Scopes: []string{"openid", "groups"}, RequiredClaim: "groups", RequiredValue: "demux",
@@ -94,6 +98,8 @@ func TestConfigRejects(t *testing.T) {
 		"no encryption key":    {map[string]string{"DEMUX_ENCRYPTION_KEY": ""}, "DEMUX_ENCRYPTION_KEY"},
 		"short encryption key": {map[string]string{"DEMUX_ENCRYPTION_KEY": "c2hvcnQ="}, "DEMUX_ENCRYPTION_KEY"},
 		"key is not base64":    {map[string]string{"DEMUX_ENCRYPTION_KEY": "a secret of exactly 32 characters"}, "DEMUX_ENCRYPTION_KEY"},
+		"no Knot URL":          {map[string]string{"DEMUX_KNOT_URL": ""}, "DEMUX_KNOT_URL"},
+		"Knot URL is no URL":   {map[string]string{"DEMUX_KNOT_URL": "knot.example.com"}, "DEMUX_KNOT_URL"},
 		"sink limit no number": {map[string]string{"DEMUX_MAX_SINKS_PER_TENANT": "x"}, "DEMUX_MAX_SINKS_PER_TENANT"},
 		"bad exception":        {map[string]string{"DEMUX_ALLOWED_RECEIVERS": "10.0.0.0/99"}, "DEMUX_ALLOWED_RECEIVERS"},
 		"limit is negative":    {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "-1"}, "DEMUX_MAX_TENANTS_PER_USER"},

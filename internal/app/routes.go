@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cypherfox/knot-demux/internal/db"
+	"github.com/cypherfox/knot-demux/internal/knot"
 	"github.com/cypherfox/knot-demux/internal/receiver"
 	"github.com/cypherfox/knot-demux/internal/secret"
 )
@@ -40,6 +41,7 @@ func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, l
 	mux.Handle("/api/", (&apiServer{
 		login: login, queries: queries, pool: pool, log: log, maxTenants: cfg.MaxTenantsPerUser,
 		maxSinks: cfg.MaxSinksPerTenant, secrets: secrets,
+		maxSubscriptions: cfg.MaxSubscriptionsPerSink, knot: knot.NewClient(cfg.KnotURL),
 		receivers: receiver.Rules{Allowed: cfg.AllowedReceivers, Lookup: cfg.LookupHost},
 	}).handler())
 	mux.Handle("/", frontend(assets))

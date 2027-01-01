@@ -26,10 +26,12 @@ type apiServer struct {
 	pool    *pgxpool.Pool
 	log     *slog.Logger
 	// maxTenants limits how many existing tenants one user has created.
-	maxTenants int
-	maxSinks   int // per tenant
-	receivers  receiver.Rules
-	secrets    *secret.Box
+	maxTenants       int
+	maxSinks         int // per tenant
+	receivers        receiver.Rules
+	secrets          *secret.Box
+	maxSubscriptions int // per sink
+	knot             pageSource
 }
 
 // apiError is an error that the caller may see.

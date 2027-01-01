@@ -17,7 +17,7 @@ const state = ref<'loading' | 'ready' | 'broken'>('loading')
 const message = ref('')
 const loginLink = ref('/auth/login')
 const loggingOut = ref(false)
-const currentTenant = computed(() => (route.name === 'tenant' ? String(route.params.id) : ''))
+const currentTenant = computed(() => String(route.params.id ?? ''))
 
 onMounted(async () => {
   session.value = undefined
@@ -77,7 +77,8 @@ async function logOut() {
         <option value="" disabled>Choose a tenant</option>
         <option v-for="tenant in tenants" :key="tenant.id" :value="tenant.id">{{ tenant.name }}</option>
       </select>
-      <span class="ml-auto text-slate-700" :title="session.user.email">{{ session.user.name }}</span>
+      <RouterLink to="/knot-key" class="ml-auto text-slate-700 underline">Knot key</RouterLink>
+      <span class="text-slate-700" :title="session.user.email">{{ session.user.name }}</span>
       <button type="button" class="button" :disabled="loggingOut" @click="logOut">Log out</button>
     </div>
   </header>

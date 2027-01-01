@@ -262,6 +262,93 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/sinks/{sink_id}/subscriptions:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+      - { $ref: "#/components/parameters/sink_id" }
+    get:
+      operationId: listSubscriptions
+      summary: List the pages a sink follows
+      responses:
+        "200":
+          description: The subscriptions, oldest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscriptions" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeSubscriptions
+      summary: Add, change and remove subscriptions. Either all changes are made or none.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubscriptionChanges" }
+      responses:
+        "200":
+          description: All subscriptions after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscriptions" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /knot-key:
+    get:
+      operationId: getKnotKey
+      summary: Show whether you have stored a Knot key
+      responses:
+        "200":
+          description: The state of your key, but not the key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnotKey" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setKnotKey
+      summary: Check a Knot key with Knot and store it in place of the old one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewKnotKey" }
+      responses:
+        "200":
+          description: The key is stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KnotKey" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteKnotKey
+      summary: Delete your Knot key
+      responses:
+        "204":
+          description: No key is stored
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /pages:
+    get:
+      operationId: listPages
+      summary: List the pages you can see in Knot
+      responses:
+        "200":
+          description: The pages. Siblings are in the order of Knot.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Page" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /invitations:
     get:
       operationId: listMyInvitations
@@ -442,6 +529,81 @@ components:
           type: string
           maxLength: 4096
           description: An empty string removes the stored token.
+    KnotKey:
+      type: object
+      required: [stored]
+      properties:
+        stored: { type: boolean }
+        expires_on:
+          type: string
+          format: date
+          description: As entered by the user. Left out if the key never expires.
+    NewKnotKey:
+      type: object
+      description: Give either expires_on or never_expires, because Knot does not let demux read the expiry date of a key.
+      required: [key]
+      properties:
+        key: { type: string, maxLength: 512 }
+        expires_on: { type: string, format: date }
+        never_expires: { type: boolean }
+    Page:
+      type: object
+      required: [id, title, parent_hidden]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        icon: { type: string }
+        parent_id:
+          type: string
+          format: uuid
+          description: Left out for pages at the top level and if you cannot see the parent.
+        parent_hidden:
+          type: boolean
+          description: Whether the page has a parent that you cannot see.
+    Subscription:
+      type: object
+      required: [page_id, subtree, added_by]
+      properties:
+        page_id: { type: string, format: uuid }
+        subtree:
+          type: boolean
+          description: Whether the pages below are included.
+        added_by:
+          type: string
+          description: The name of the member whose access to Knot the subscription uses.
+        title:
+          type: string
+          description: Left out if you cannot see the page.
+        icon: { type: string }
+    Subscriptions:
+      type: object
+      required: [subscriptions, titles]
+      properties:
+        subscriptions:
+          type: array
+          items: { $ref: "#/components/schemas/Subscription" }
+        titles:
+          type: string
+          description: >-
+            Whether Knot could be asked for titles. Without an accepted key, all
+            titles are left out.
+          enum: [shown, no_key, key_rejected, unavailable]
+    SubscriptionChanges:
+      type: object
+      properties:
+        set:
+          type: array
+          description: Pages to follow. You must be able to see them, and your key is used for them from now on.
+          items:
+            type: object
+            required: [page_id, subtree]
+            properties:
+              page_id: { type: string, format: uuid }
+              subtree: { type: boolean }
+        remove:
+          type: array
+          description: Pages to stop following. This needs no key.
+          items: { type: string, format: uuid }
     Error:
       type: object
       required: [error]

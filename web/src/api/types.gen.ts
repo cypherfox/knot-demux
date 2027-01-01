@@ -118,6 +118,76 @@ export type SinkChange = {
     token?: string;
 };
 
+export type KnotKey = {
+    stored: boolean;
+    /**
+     * As entered by the user. Left out if the key never expires.
+     */
+    expires_on?: string;
+};
+
+/**
+ * Give either expires_on or never_expires, because Knot does not let demux read the expiry date of a key.
+ */
+export type NewKnotKey = {
+    key: string;
+    expires_on?: string;
+    never_expires?: boolean;
+};
+
+export type Page = {
+    id: string;
+    title: string;
+    icon?: string;
+    /**
+     * Left out for pages at the top level and if you cannot see the parent.
+     */
+    parent_id?: string;
+    /**
+     * Whether the page has a parent that you cannot see.
+     */
+    parent_hidden: boolean;
+};
+
+export type Subscription = {
+    page_id: string;
+    /**
+     * Whether the pages below are included.
+     */
+    subtree: boolean;
+    /**
+     * The name of the member whose access to Knot the subscription uses.
+     */
+    added_by: string;
+    /**
+     * Left out if you cannot see the page.
+     */
+    title?: string;
+    icon?: string;
+};
+
+export type Subscriptions = {
+    subscriptions: Array<Subscription>;
+    /**
+     * Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+     */
+    titles: 'shown' | 'no_key' | 'key_rejected' | 'unavailable';
+};
+
+export type SubscriptionChanges = {
+    /**
+     * Pages to follow. You must be able to see them, and your key is used for them from now on.
+     */
+    set?: Array<{
+        page_id: string;
+        subtree: boolean;
+    }>;
+    /**
+     * Pages to stop following. This needs no key.
+     */
+    remove?: Array<string>;
+};
+
 export type Error = {
     error: string;
 };
@@ -722,6 +792,210 @@ export type ChangeSinkResponses = {
 };
 
 export type ChangeSinkResponse = ChangeSinkResponses[keyof ChangeSinkResponses];
+
+export type ListSubscriptionsData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        sink_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions';
+};
+
+export type ListSubscriptionsErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListSubscriptionsError = ListSubscriptionsErrors[keyof ListSubscriptionsErrors];
+
+export type ListSubscriptionsResponses = {
+    /**
+     * The subscriptions, oldest first
+     */
+    200: Subscriptions;
+};
+
+export type ListSubscriptionsResponse = ListSubscriptionsResponses[keyof ListSubscriptionsResponses];
+
+export type ChangeSubscriptionsData = {
+    body: SubscriptionChanges;
+    path: {
+        tenant_id: string;
+        sink_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions';
+};
+
+export type ChangeSubscriptionsErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+    /**
+     * The request was refused
+     */
+    502: Error;
+};
+
+export type ChangeSubscriptionsError = ChangeSubscriptionsErrors[keyof ChangeSubscriptionsErrors];
+
+export type ChangeSubscriptionsResponses = {
+    /**
+     * All subscriptions after the change
+     */
+    200: Subscriptions;
+};
+
+export type ChangeSubscriptionsResponse = ChangeSubscriptionsResponses[keyof ChangeSubscriptionsResponses];
+
+export type DeleteKnotKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/knot-key';
+};
+
+export type DeleteKnotKeyErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+};
+
+export type DeleteKnotKeyError = DeleteKnotKeyErrors[keyof DeleteKnotKeyErrors];
+
+export type DeleteKnotKeyResponses = {
+    /**
+     * No key is stored
+     */
+    204: void;
+};
+
+export type DeleteKnotKeyResponse = DeleteKnotKeyResponses[keyof DeleteKnotKeyResponses];
+
+export type GetKnotKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/knot-key';
+};
+
+export type GetKnotKeyErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+};
+
+export type GetKnotKeyError = GetKnotKeyErrors[keyof GetKnotKeyErrors];
+
+export type GetKnotKeyResponses = {
+    /**
+     * The state of your key, but not the key
+     */
+    200: KnotKey;
+};
+
+export type GetKnotKeyResponse = GetKnotKeyResponses[keyof GetKnotKeyResponses];
+
+export type SetKnotKeyData = {
+    body: NewKnotKey;
+    path?: never;
+    query?: never;
+    url: '/knot-key';
+};
+
+export type SetKnotKeyErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    502: Error;
+};
+
+export type SetKnotKeyError = SetKnotKeyErrors[keyof SetKnotKeyErrors];
+
+export type SetKnotKeyResponses = {
+    /**
+     * The key is stored
+     */
+    200: KnotKey;
+};
+
+export type SetKnotKeyResponse = SetKnotKeyResponses[keyof SetKnotKeyResponses];
+
+export type ListPagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/pages';
+};
+
+export type ListPagesErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+    /**
+     * The request was refused
+     */
+    502: Error;
+};
+
+export type ListPagesError = ListPagesErrors[keyof ListPagesErrors];
+
+export type ListPagesResponses = {
+    /**
+     * The pages. Siblings are in the order of Knot.
+     */
+    200: Array<Page>;
+};
+
+export type ListPagesResponse = ListPagesResponses[keyof ListPagesResponses];
 
 export type ListMyInvitationsData = {
     body?: never;
