@@ -58,6 +58,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: make generate
+        env:
+          # sqlc needs a newer Go than demux, and setup-go forbids fetching one.
+          GOTOOLCHAIN: auto
       - name: Generated code is up to date
         run: git add -A && git diff --cached --exit-code
 
