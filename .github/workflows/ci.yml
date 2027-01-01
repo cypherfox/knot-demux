@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
       - run: make test-e2e-script
       - run: shellcheck e2e/run.sh e2e/run_test.sh
-      - run: helm lint deploy/helm/knot-demux --set database.url=postgres://db/demux,publicUrl=https://demux.example.com,oidc.issuer=https://idp.example.com,oidc.clientId=demux,encryption.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      - run: helm lint deploy/helm/knot-demux --set database.url=postgres://db/demux,publicUrl=https://demux.example.com,knot.url=https://knot.example.com,oidc.issuer=https://idp.example.com,oidc.clientId=demux,encryption.key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 
   e2e:
     runs-on: ubuntu-latest

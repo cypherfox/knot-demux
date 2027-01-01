@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addMember = `-- name: AddMember :exec
@@ -104,6 +105,22 @@ func (q *Queries) CountSinks(ctx context.Context, tenantID uuid.UUID) (int64, er
 	return count, err
 }
 
+const countSubscriptions = `-- name: CountSubscriptions :one
+SELECT count(*) FROM subscriptions WHERE tenant_id = $1 AND sink_id = $2
+`
+
+type CountSubscriptionsParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+}
+
+func (q *Queries) CountSubscriptions(ctx context.Context, arg CountSubscriptionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSubscriptions, arg.TenantID, arg.SinkID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
 `
@@ -167,6 +184,15 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, now time.Time) erro
 	return err
 }
 
+const deleteKnotKey = `-- name: DeleteKnotKey :exec
+DELETE FROM knot_keys WHERE user_id = $1
+`
+
+func (q *Queries) DeleteKnotKey(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteKnotKey, userID)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1
 `
@@ -191,6 +217,22 @@ func (q *Queries) DeleteSink(ctx context.Context, arg DeleteSinkParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteSubscriptions = `-- name: DeleteSubscriptions :exec
+DELETE FROM subscriptions
+WHERE tenant_id = $1 AND sink_id = $2 AND page_id = ANY ($3::uuid[])
+`
+
+type DeleteSubscriptionsParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+	PageIds  []uuid.UUID
+}
+
+func (q *Queries) DeleteSubscriptions(ctx context.Context, arg DeleteSubscriptionsParams) error {
+	_, err := q.db.Exec(ctx, deleteSubscriptions, arg.TenantID, arg.SinkID, arg.PageIds)
+	return err
 }
 
 const deleteTenant = `-- name: DeleteTenant :exec
@@ -253,6 +295,22 @@ type EnterUserParams struct {
 func (q *Queries) EnterUser(ctx context.Context, arg EnterUserParams) error {
 	_, err := q.db.Exec(ctx, enterUser, arg.UserID, arg.VerifiedEmail)
 	return err
+}
+
+const getKnotKey = `-- name: GetKnotKey :one
+SELECT key, expires_on FROM knot_keys WHERE user_id = $1
+`
+
+type GetKnotKeyRow struct {
+	Key       []byte
+	ExpiresOn pgtype.Date
+}
+
+func (q *Queries) GetKnotKey(ctx context.Context, userID uuid.UUID) (GetKnotKeyRow, error) {
+	row := q.db.QueryRow(ctx, getKnotKey, userID)
+	var i GetKnotKeyRow
+	err := row.Scan(&i.Key, &i.ExpiresOn)
+	return i, err
 }
 
 const getMember = `-- name: GetMember :one
@@ -506,6 +564,44 @@ func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSink
 	return items, nil
 }
 
+const listSubscriptions = `-- name: ListSubscriptions :many
+SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by
+FROM subscriptions JOIN users ON users.id = subscriptions.user_id
+WHERE subscriptions.tenant_id = $1 AND subscriptions.sink_id = $2
+ORDER BY subscriptions.created_at, subscriptions.page_id
+`
+
+type ListSubscriptionsParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+}
+
+type ListSubscriptionsRow struct {
+	PageID  uuid.UUID
+	Subtree bool
+	AddedBy string
+}
+
+func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsParams) ([]ListSubscriptionsRow, error) {
+	rows, err := q.db.Query(ctx, listSubscriptions, arg.TenantID, arg.SinkID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSubscriptionsRow
+	for rows.Next() {
+		var i ListSubscriptionsRow
+		if err := rows.Scan(&i.PageID, &i.Subtree, &i.AddedBy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantInvitations = `-- name: ListTenantInvitations :many
 SELECT id, email, expires_at FROM invitations
 WHERE tenant_id = $1 AND expires_at > $2::timestamptz
@@ -676,6 +772,46 @@ func (q *Queries) SaveInvitation(ctx context.Context, arg SaveInvitationParams) 
 	var i SaveInvitationRow
 	err := row.Scan(&i.ID, &i.Email, &i.ExpiresAt)
 	return i, err
+}
+
+const saveKnotKey = `-- name: SaveKnotKey :exec
+INSERT INTO knot_keys (user_id, key, expires_on) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET key = excluded.key, expires_on = excluded.expires_on
+`
+
+type SaveKnotKeyParams struct {
+	UserID    uuid.UUID
+	Key       []byte
+	ExpiresOn pgtype.Date
+}
+
+func (q *Queries) SaveKnotKey(ctx context.Context, arg SaveKnotKeyParams) error {
+	_, err := q.db.Exec(ctx, saveKnotKey, arg.UserID, arg.Key, arg.ExpiresOn)
+	return err
+}
+
+const saveSubscription = `-- name: SaveSubscription :exec
+INSERT INTO subscriptions (sink_id, tenant_id, page_id, subtree, user_id) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (sink_id, page_id) DO UPDATE SET subtree = excluded.subtree, user_id = excluded.user_id
+`
+
+type SaveSubscriptionParams struct {
+	SinkID   uuid.UUID
+	TenantID uuid.UUID
+	PageID   uuid.UUID
+	Subtree  bool
+	UserID   uuid.UUID
+}
+
+func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionParams) error {
+	_, err := q.db.Exec(ctx, saveSubscription,
+		arg.SinkID,
+		arg.TenantID,
+		arg.PageID,
+		arg.Subtree,
+		arg.UserID,
+	)
+	return err
 }
 
 const saveUser = `-- name: SaveUser :one

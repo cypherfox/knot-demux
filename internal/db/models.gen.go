@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Invitation struct {
@@ -15,6 +16,12 @@ type Invitation struct {
 	TenantID  uuid.UUID
 	Email     string
 	ExpiresAt time.Time
+}
+
+type KnotKey struct {
+	UserID    uuid.UUID
+	Key       []byte
+	ExpiresOn pgtype.Date
 }
 
 type Membership struct {
@@ -36,6 +43,15 @@ type Sink struct {
 	Type      string
 	Url       string
 	Token     []byte
+	CreatedAt time.Time
+}
+
+type Subscription struct {
+	SinkID    uuid.UUID
+	TenantID  uuid.UUID
+	PageID    uuid.UUID
+	Subtree   bool
+	UserID    uuid.UUID
 	CreatedAt time.Time
 }
 

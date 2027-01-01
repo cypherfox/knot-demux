@@ -26,6 +26,10 @@ type Config struct {
 	MaxTenantsPerUser int
 	// MaxSinksPerTenant limits the sinks of one tenant.
 	MaxSinksPerTenant int
+	// MaxSubscriptionsPerSink limits the pages of one sink.
+	MaxSubscriptionsPerSink int
+	// KnotURL is the address of the Knot instance, without a trailing slash.
+	KnotURL string
 	// EncryptionKey protects the secrets in the database. It has 32 bytes.
 	EncryptionKey []byte
 	// AllowedReceivers are the operator's exceptions from the address rules.
@@ -53,6 +57,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Addr:        cmp.Or(getenv("DEMUX_ADDR"), ":8080"),
 		DatabaseURL: getenv("DEMUX_DATABASE_URL"),
+		KnotURL:     strings.TrimSuffix(getenv("DEMUX_KNOT_URL"), "/"),
 		PublicURL:   strings.TrimSuffix(getenv("DEMUX_PUBLIC_URL"), "/"),
 		OIDC: OIDCConfig{
 			Issuer:        getenv("DEMUX_OIDC_ISSUER"),
@@ -65,6 +70,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	for _, name := range []string{
 		"DEMUX_DATABASE_URL", "DEMUX_PUBLIC_URL", "DEMUX_OIDC_ISSUER", "DEMUX_OIDC_CLIENT_ID", "DEMUX_ENCRYPTION_KEY",
+		"DEMUX_KNOT_URL",
 	} {
 		if getenv(name) == "" {
 			return Config{}, fmt.Errorf("%s is required", name)
@@ -74,8 +80,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		value    *int
 		standard string
 	}{
-		"DEMUX_MAX_TENANTS_PER_USER": {&cfg.MaxTenantsPerUser, "10"},
-		"DEMUX_MAX_SINKS_PER_TENANT": {&cfg.MaxSinksPerTenant, "50"},
+		"DEMUX_MAX_TENANTS_PER_USER":       {&cfg.MaxTenantsPerUser, "10"},
+		"DEMUX_MAX_SINKS_PER_TENANT":       {&cfg.MaxSinksPerTenant, "50"},
+		"DEMUX_MAX_SUBSCRIPTIONS_PER_SINK": {&cfg.MaxSubscriptionsPerSink, "500"},
 	} {
 		n, err := strconv.Atoi(cmp.Or(getenv(name), limit.standard))
 		if err != nil || n < 0 {
@@ -90,10 +97,12 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	if cfg.AllowedReceivers, err = receiver.ParseExceptions(getenv("DEMUX_ALLOWED_RECEIVERS")); err != nil {
 		return Config{}, fmt.Errorf("DEMUX_ALLOWED_RECEIVERS: %w", err)
 	}
-	u, err := url.Parse(cfg.PublicURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
-		cfg.PublicURL != u.Scheme+"://"+u.Host {
-		return Config{}, errors.New("DEMUX_PUBLIC_URL must look like https://demux.example.com, without a path")
+	for name, address := range map[string]string{"DEMUX_PUBLIC_URL": cfg.PublicURL, "DEMUX_KNOT_URL": cfg.KnotURL} {
+		u, err := url.Parse(address)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
+			address != u.Scheme+"://"+u.Host {
+			return Config{}, fmt.Errorf("%s must look like https://host.example.com, without a path", name)
+		}
 	}
 	if !slices.Contains(cfg.OIDC.Scopes, "openid") {
 		return Config{}, errors.New("DEMUX_OIDC_SCOPES must include openid")

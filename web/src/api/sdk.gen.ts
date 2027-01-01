@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
+import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, ChangeSubscriptionsData, ChangeSubscriptionsErrors, ChangeSubscriptionsResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteKnotKeyData, DeleteKnotKeyErrors, DeleteKnotKeyResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetKnotKeyData, GetKnotKeyErrors, GetKnotKeyResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListPagesData, ListPagesErrors, ListPagesResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListSubscriptionsData, ListSubscriptionsErrors, ListSubscriptionsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, SetKnotKeyData, SetKnotKeyErrors, SetKnotKeyResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -257,6 +257,92 @@ export const changeSink = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List the pages a sink follows
+ */
+export const listSubscriptions = <ThrowOnError extends boolean = false>(options: Options<ListSubscriptionsData, ThrowOnError>): RequestResult<ListSubscriptionsResponses, ListSubscriptionsErrors, ThrowOnError> => (options.client ?? client).get<ListSubscriptionsResponses, ListSubscriptionsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions',
+    ...options
+});
+
+/**
+ * Add, change and remove subscriptions. Either all changes are made or none.
+ */
+export const changeSubscriptions = <ThrowOnError extends boolean = false>(options: Options<ChangeSubscriptionsData, ThrowOnError>): RequestResult<ChangeSubscriptionsResponses, ChangeSubscriptionsErrors, ThrowOnError> => (options.client ?? client).patch<ChangeSubscriptionsResponses, ChangeSubscriptionsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete your Knot key
+ */
+export const deleteKnotKey = <ThrowOnError extends boolean = false>(options?: Options<DeleteKnotKeyData, ThrowOnError>): RequestResult<DeleteKnotKeyResponses, DeleteKnotKeyErrors, ThrowOnError> => (options?.client ?? client).delete<DeleteKnotKeyResponses, DeleteKnotKeyErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/knot-key',
+    ...options
+});
+
+/**
+ * Show whether you have stored a Knot key
+ */
+export const getKnotKey = <ThrowOnError extends boolean = false>(options?: Options<GetKnotKeyData, ThrowOnError>): RequestResult<GetKnotKeyResponses, GetKnotKeyErrors, ThrowOnError> => (options?.client ?? client).get<GetKnotKeyResponses, GetKnotKeyErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/knot-key',
+    ...options
+});
+
+/**
+ * Check a Knot key with Knot and store it in place of the old one
+ */
+export const setKnotKey = <ThrowOnError extends boolean = false>(options: Options<SetKnotKeyData, ThrowOnError>): RequestResult<SetKnotKeyResponses, SetKnotKeyErrors, ThrowOnError> => (options.client ?? client).put<SetKnotKeyResponses, SetKnotKeyErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/knot-key',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the pages you can see in Knot
+ */
+export const listPages = <ThrowOnError extends boolean = false>(options?: Options<ListPagesData, ThrowOnError>): RequestResult<ListPagesResponses, ListPagesErrors, ThrowOnError> => (options?.client ?? client).get<ListPagesResponses, ListPagesErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/pages',
+    ...options
 });
 
 /**

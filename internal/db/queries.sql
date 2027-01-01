@@ -145,3 +145,30 @@ UPDATE sinks SET name = $3, url = $4, token = $5 WHERE tenant_id = $1 AND id = $
 
 -- name: DeleteSink :execrows
 DELETE FROM sinks WHERE tenant_id = $1 AND id = $2;
+
+-- name: GetKnotKey :one
+SELECT key, expires_on FROM knot_keys WHERE user_id = $1;
+
+-- name: SaveKnotKey :exec
+INSERT INTO knot_keys (user_id, key, expires_on) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET key = excluded.key, expires_on = excluded.expires_on;
+
+-- name: DeleteKnotKey :exec
+DELETE FROM knot_keys WHERE user_id = $1;
+
+-- name: ListSubscriptions :many
+SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by
+FROM subscriptions JOIN users ON users.id = subscriptions.user_id
+WHERE subscriptions.tenant_id = $1 AND subscriptions.sink_id = $2
+ORDER BY subscriptions.created_at, subscriptions.page_id;
+
+-- name: CountSubscriptions :one
+SELECT count(*) FROM subscriptions WHERE tenant_id = $1 AND sink_id = $2;
+
+-- name: SaveSubscription :exec
+INSERT INTO subscriptions (sink_id, tenant_id, page_id, subtree, user_id) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (sink_id, page_id) DO UPDATE SET subtree = excluded.subtree, user_id = excluded.user_id;
+
+-- name: DeleteSubscriptions :exec
+DELETE FROM subscriptions
+WHERE tenant_id = $1 AND sink_id = $2 AND page_id = ANY (sqlc.arg(page_ids)::uuid[]);

@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others and register sinks. Demux does not connect to them yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others, register sinks and choose the Knot pages that each sink follows. Demux does not receive or forward events yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -22,6 +22,7 @@ For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localho
 |---|---|
 | `DEMUX_DATABASE_URL` | Required. Postgres URL. The role must own the database. Demux refuses superusers and roles with `BYPASSRLS`, because row-level security, which separates the tenants, does not apply to them. |
 | `DEMUX_PUBLIC_URL` | Required. The address browsers use, such as `https://demux.example.com`. Use `https` except for development, as cookies are protected only then. |
+| `DEMUX_KNOT_URL` | Required. The address of your Knot instance as demux reaches it, such as `https://knot.example.com`. |
 | `DEMUX_OIDC_ISSUER` | Required. Issuer URL of the identity provider. |
 | `DEMUX_OIDC_CLIENT_ID` | Required. |
 | `DEMUX_OIDC_CLIENT_SECRET` | Leave empty for a public client. |
@@ -29,7 +30,8 @@ For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localho
 | `DEMUX_OIDC_REQUIRED_CLAIM`, `DEMUX_OIDC_REQUIRED_VALUE` | Let in only users whose claim contains the value, such as `groups` and `demux-users`. Without them, every user of the provider can log in. |
 | `DEMUX_MAX_TENANTS_PER_USER` | How many existing tenants each user may have created, 10 by default. |
 | `DEMUX_MAX_SINKS_PER_TENANT` | How many sinks a tenant may have, 50 by default. |
-| `DEMUX_ENCRYPTION_KEY` | Required. Encrypts the tokens of sinks in the database. 32 bytes in base64, for example from `openssl rand -base64 32`. All replicas need the same key. Keep a copy: without it, stored tokens cannot be read any more. |
+| `DEMUX_MAX_SUBSCRIPTIONS_PER_SINK` | How many pages a sink may follow, 500 by default. A page with its subpages counts as one. |
+| `DEMUX_ENCRYPTION_KEY` | Required. Encrypts the tokens of sinks and the Knot keys of users in the database. 32 bytes in base64, for example from `openssl rand -base64 32`. All replicas need the same key. Keep a copy: without it, stored tokens and keys cannot be read any more. |
 | `DEMUX_ALLOWED_RECEIVERS` | Exceptions from the [address rules](#addresses-of-sinks), separated by commas or spaces. |
 | `DEMUX_ADDR` | Listen address, `:8080` by default. |
 
