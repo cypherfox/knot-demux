@@ -88,6 +88,20 @@ export type Sink = {
      * Whether a token is stored. The token itself is never returned.
      */
     has_token: boolean;
+    status: SinkStatus;
+};
+
+export type SinkStatus = {
+    /**
+     * Each replica of demux has a connection of its own. Partly means that only some of them are connected, and connecting that none has tried yet.
+     */
+    state: 'connecting' | 'connected' | 'partly' | 'disconnected';
+    last_error?: string;
+    last_error_at?: string;
+    /**
+     * When an event was last sent because of this sink.
+     */
+    last_delivery_at?: string;
 };
 
 export type NewSink = {

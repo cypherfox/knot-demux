@@ -3,6 +3,7 @@ module github.com/cypherfox/knot-demux
 go 1.26.1
 
 require (
+	github.com/coder/websocket v1.8.17
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/uuid v1.6.0

@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others, register sinks and choose the Knot pages that each sink follows. Demux does not receive or forward events yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others, register sinks and choose the Knot pages that each sink follows. Demux forwards the events of these pages. It does not include subpages yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -23,6 +23,7 @@ For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localho
 | `DEMUX_DATABASE_URL` | Required. Postgres URL. The role must own the database. Demux refuses superusers and roles with `BYPASSRLS`, because row-level security, which separates the tenants, does not apply to them. |
 | `DEMUX_PUBLIC_URL` | Required. The address browsers use, such as `https://demux.example.com`. Use `https` except for development, as cookies are protected only then. |
 | `DEMUX_KNOT_URL` | Required. The address of your Knot instance as demux reaches it, such as `https://knot.example.com`. |
+| `DEMUX_HOOK_TOKEN` | Required. Knot must present this token to [send its events](#connecting-knot). At least 16 characters, for example from `openssl rand -hex 32`. |
 | `DEMUX_OIDC_ISSUER` | Required. Issuer URL of the identity provider. |
 | `DEMUX_OIDC_CLIENT_ID` | Required. |
 | `DEMUX_OIDC_CLIENT_SECRET` | Leave empty for a public client. |
@@ -41,9 +42,22 @@ Invitations reach only users whose email address the provider has verified (`ema
 
 `/healthz` answers while the process runs. `/readyz` answers 200 only while the database is reachable.
 
+### Connecting Knot
+
+Knot sends its events to demux through its change event hook. Set these variables on Knot:
+
+| Variable | Value |
+|---|---|
+| `KNOT_CHANGE_EVENT_HOOK_URL` | `wss://demux.example.com/knot/events`, or `ws://` with the internal address on a trusted network |
+| `KNOT_CHANGE_EVENT_HOOK_TOKEN` | the same value as `DEMUX_HOOK_TOKEN` |
+
+Demux passes events on unchanged, in Knot's own protocol, once per URL and token. An event is forwarded only while the member who added the subscription can see the page in Knot. After a member loses access, events can go on for up to 5 minutes. If Knot's API is unreachable, the last known access counts for one hour.
+
+Delivery is at most once: events are lost while a receiver is not connected. Every replica of demux connects to every receiver.
+
 ### Addresses of sinks
 
-A sink's URL must use `wss://` and its host must resolve to public addresses only. Otherwise users could make demux connect to systems in your network. `DEMUX_ALLOWED_RECEIVERS` allows exceptions, for which plain `ws://` works too:
+A sink's URL must use `wss://` and its host must resolve to public addresses only. Otherwise users could make demux connect to systems in your network. Demux checks this when a sink is saved and again on every connection. `DEMUX_ALLOWED_RECEIVERS` allows exceptions, for which plain `ws://` works too:
 
 | Entry | Allows |
 |---|---|

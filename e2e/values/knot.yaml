@@ -3,3 +3,7 @@ database:
 session:
   key: e2e-session-key-of-32-characters
 baseUrl: http://knot
+changeEventHook:
+  url: ws://demux/knot/events
+  tokenSecretName: knot-hook
+  tokenSecretKey: token

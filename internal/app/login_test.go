@@ -34,6 +34,7 @@ type demux struct {
 	dbURL string
 	idp   *testidp.IdP
 	knot  *testknot.Knot
+	cfg   app.Config
 	ahead atomic.Int64 // how far the clock is ahead, in nanoseconds
 }
 
@@ -63,8 +64,10 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 		MaxSinksPerTenant:       50,
 		MaxSubscriptionsPerSink: 500,
 		KnotURL:                 d.knot.URL,
+		HookToken:               hookToken,
 		EncryptionKey:           key,
 		LookupHost:              lookup,
+		ConnectReceiver:         connectLocally,
 		PublicURL:               front.URL,
 		OIDC: app.OIDCConfig{
 			Issuer:       d.idp.URL,
@@ -77,6 +80,7 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 	if change != nil {
 		change(&cfg)
 	}
+	d.cfg = cfg
 	addr, err := url.Parse(serve(t, cfg, builtFrontend))
 	if err != nil {
 		t.Fatal(err)

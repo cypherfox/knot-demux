@@ -7,11 +7,20 @@ export class KnotUser {
   private csrf = ''
   private constructor(readonly email: string) {}
 
-  /** Creates the workspace and its owner. This works once per Knot instance. */
-  static async owner(email: string): Promise<KnotUser> {
-    const user = new KnotUser(email)
-    await user.call('POST', '/auth/setup', { email, password, display_name: 'Owner', workspace_name: 'e2e' })
-    return user.logIn()
+  /** The owner of the workspace. Whichever test comes first creates both. */
+  static async owner(): Promise<KnotUser> {
+    const user = new KnotUser('owner@example.com')
+    const setup = { email: user.email, password, display_name: 'Owner', workspace_name: 'e2e' }
+    for (let attempt = 1; ; attempt++) {
+      // Fails if another test has done it, or is doing it right now.
+      await user.call('POST', '/auth/setup', setup).catch(() => {})
+      try {
+        return await user.logIn()
+      } catch (error) {
+        if (attempt === 10) throw error
+        await new Promise((done) => setTimeout(done, 500))
+      }
+    }
   }
 
   async addMember(email: string): Promise<KnotUser> {
@@ -41,11 +50,16 @@ export class KnotUser {
     await this.call('PUT', `/api/docs/${page}/restricted`, { restricted: true })
   }
 
-  private async call(method: string, path: string, body: unknown): Promise<Response> {
+  /** Adds a paragraph to a page. */
+  async write(page: string, text: string) {
+    await this.call('POST', `/api/docs/${page}/markdown`, text, 'text/markdown')
+  }
+
+  private async call(method: string, path: string, body: unknown, type = 'application/json'): Promise<Response> {
     const response = await fetch(knot + path, {
       method,
-      headers: { 'Content-Type': 'application/json', Cookie: this.cookie, 'X-CSRF-Token': this.csrf },
-      body: JSON.stringify(body),
+      headers: { 'Content-Type': type, Cookie: this.cookie, 'X-CSRF-Token': this.csrf },
+      body: type === 'application/json' ? JSON.stringify(body) : String(body),
     })
     if (!response.ok) throw new Error(`Knot answered ${method} ${path} with ${response.status}: ${await response.text()}`)
     return response

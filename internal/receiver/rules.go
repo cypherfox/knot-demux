@@ -19,18 +19,23 @@ import (
 const (
 	maxURLLength  = 2048
 	lookupTimeout = 5 * time.Second
+	// attemptTimeout leaves time to try another address of the same host.
+	attemptTimeout = 4 * time.Second
 )
 
 var (
 	errScheme  = errors.New("the URL must start with wss://")
 	errInvalid = errors.New("this is not a valid URL: use one such as wss://receiver.example.com/events")
-	// The same answer for unknown and for private names, as the difference
+	// ErrAddress is the same answer for unknown and for private names, as the difference
 	// would tell which names exist in demux's own network.
-	errAddress = errors.New("the host must have a public address")
+	ErrAddress = errors.New("the host must have a public address")
 )
 
 // LookupFunc resolves a host name.
 type LookupFunc func(ctx context.Context, host string) ([]netip.Addr, error)
+
+// ConnectFunc opens a TCP connection to a host and port.
+type ConnectFunc func(ctx context.Context, hostPort string) (net.Conn, error)
 
 // LookupDNS resolves a name exactly as written. Without the final dot, the
 // search domains of a Kubernetes pod would apply, which slow down unknown names
@@ -44,6 +49,8 @@ func LookupDNS(ctx context.Context, host string) ([]netip.Addr, error) {
 type Rules struct {
 	Allowed Exceptions
 	Lookup  LookupFunc
+	// Connect replaces the network in tests.
+	Connect ConnectFunc
 }
 
 // Check returns the URL in its normalized form, in which equal targets have
@@ -95,10 +102,53 @@ func (r Rules) Check(ctx context.Context, raw string) (string, error) {
 			if scheme == "ws" {
 				return "", errScheme
 			}
-			return "", errAddress
+			return "", ErrAddress
 		}
 	}
 	return u.String(), nil
+}
+
+// Dial connects to a host and port if the rules allow the address at this
+// moment. It returns ErrAddress if they don't.
+func (r Rules) Dial(ctx context.Context, scheme, hostPort string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		return nil, err
+	}
+	connect := r.Connect
+	if connect == nil {
+		connect = func(ctx context.Context, hostPort string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "tcp", hostPort)
+		}
+	}
+	if r.Allowed.host(host) {
+		return connect(ctx, hostPort)
+	}
+	var addrs []netip.Addr
+	if addr, err := netip.ParseAddr(host); err == nil {
+		addrs = append(addrs, addr)
+	} else {
+		lookup, cancel := context.WithTimeout(ctx, lookupTimeout)
+		defer cancel()
+		// Whether a name exists is as secret as its address.
+		if addrs, err = r.Lookup(lookup, host); err != nil {
+			return nil, ErrAddress
+		}
+	}
+	failure := ErrAddress
+	for _, addr := range addrs {
+		if !r.Allows(scheme, host, addr) {
+			continue
+		}
+		attempt, cancel := context.WithTimeout(ctx, attemptTimeout)
+		conn, err := connect(attempt, net.JoinHostPort(addr.Unmap().String(), port))
+		cancel()
+		if err == nil {
+			return conn, nil
+		}
+		failure = err
+	}
+	return nil, failure
 }
 
 var hostName = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_.-]*[a-z0-9_])?\.?$`)

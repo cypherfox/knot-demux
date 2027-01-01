@@ -193,6 +193,15 @@ func (q *Queries) DeleteKnotKey(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
+const deleteReplica = `-- name: DeleteReplica :exec
+DELETE FROM replicas WHERE id = $1
+`
+
+func (q *Queries) DeleteReplica(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteReplica, id)
+	return err
+}
+
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM sessions WHERE token_hash = $1
 `
@@ -217,6 +226,15 @@ func (q *Queries) DeleteSink(ctx context.Context, arg DeleteSinkParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteStaleReplicas = `-- name: DeleteStaleReplicas :exec
+DELETE FROM replicas WHERE seen_at < now() - interval '1 minute'
+`
+
+func (q *Queries) DeleteStaleReplicas(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteStaleReplicas)
+	return err
 }
 
 const deleteSubscriptions = `-- name: DeleteSubscriptions :exec
@@ -259,6 +277,17 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessions
 	return err
 }
 
+const enterForwarder = `-- name: EnterForwarder :exec
+
+SELECT set_config('demux.forwarder', 'on', true)
+`
+
+// The queries below are for the forwarder, which works for all tenants.
+func (q *Queries) EnterForwarder(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, enterForwarder)
+	return err
+}
+
 const enterOwnTenants = `-- name: EnterOwnTenants :exec
 SELECT set_config('demux.tenant_ids', coalesce(array_agg(tenant_id), '{}')::text, true)
 FROM memberships WHERE user_id = $1
@@ -294,6 +323,34 @@ type EnterUserParams struct {
 // row-level security hides every row.
 func (q *Queries) EnterUser(ctx context.Context, arg EnterUserParams) error {
 	_, err := q.db.Exec(ctx, enterUser, arg.UserID, arg.VerifiedEmail)
+	return err
+}
+
+const forgetSinkActivity = `-- name: ForgetSinkActivity :exec
+DELETE FROM sink_activity WHERE tenant_id = $1 AND sink_id = $2
+`
+
+type ForgetSinkActivityParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+}
+
+func (q *Queries) ForgetSinkActivity(ctx context.Context, arg ForgetSinkActivityParams) error {
+	_, err := q.db.Exec(ctx, forgetSinkActivity, arg.TenantID, arg.SinkID)
+	return err
+}
+
+const forgetSinkConnections = `-- name: ForgetSinkConnections :exec
+DELETE FROM sink_connections WHERE tenant_id = $1 AND sink_id = $2
+`
+
+type ForgetSinkConnectionsParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+}
+
+func (q *Queries) ForgetSinkConnections(ctx context.Context, arg ForgetSinkConnectionsParams) error {
+	_, err := q.db.Exec(ctx, forgetSinkConnections, arg.TenantID, arg.SinkID)
 	return err
 }
 
@@ -374,8 +431,15 @@ func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) 
 }
 
 const getSink = `-- name: GetSink :one
-SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
-FROM sinks WHERE tenant_id = $1 AND id = $2
+SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::boolean AS has_token,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds') AS reports,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
+       AND sink_connections.connected) AS connections,
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
+WHERE sinks.tenant_id = $1 AND sinks.id = $2
 `
 
 type GetSinkParams struct {
@@ -384,11 +448,16 @@ type GetSinkParams struct {
 }
 
 type GetSinkRow struct {
-	ID       uuid.UUID
-	Name     string
-	Type     string
-	Url      string
-	HasToken bool
+	ID             uuid.UUID
+	Name           string
+	Type           string
+	Url            string
+	HasToken       bool
+	Reports        int64
+	Connections    int64
+	LastDeliveryAt pgtype.Timestamptz
+	LastError      pgtype.Text
+	LastErrorAt    pgtype.Timestamptz
 }
 
 func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, error) {
@@ -400,6 +469,11 @@ func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, e
 		&i.Type,
 		&i.Url,
 		&i.HasToken,
+		&i.Reports,
+		&i.Connections,
+		&i.LastDeliveryAt,
+		&i.LastError,
+		&i.LastErrorAt,
 	)
 	return i, err
 }
@@ -445,6 +519,89 @@ func (q *Queries) IsMemberEmail(ctx context.Context, arg IsMemberEmailParams) (b
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const keepReplica = `-- name: KeepReplica :one
+INSERT INTO replicas (id) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET seen_at = now()
+RETURNING (xmax = 0)::boolean AS is_new
+`
+
+// Returns whether the replica was unknown, so that its earlier reports are gone.
+func (q *Queries) KeepReplica(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, keepReplica, id)
+	var is_new bool
+	err := row.Scan(&is_new)
+	return is_new, err
+}
+
+const listAllSinks = `-- name: ListAllSinks :many
+SELECT id, type, url, token FROM sinks
+`
+
+type ListAllSinksRow struct {
+	ID    uuid.UUID
+	Type  string
+	Url   string
+	Token []byte
+}
+
+func (q *Queries) ListAllSinks(ctx context.Context) ([]ListAllSinksRow, error) {
+	rows, err := q.db.Query(ctx, listAllSinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllSinksRow
+	for rows.Next() {
+		var i ListAllSinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Url,
+			&i.Token,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllSubscriptions = `-- name: ListAllSubscriptions :many
+SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.user_id
+FROM subscriptions JOIN memberships
+    ON memberships.tenant_id = subscriptions.tenant_id AND memberships.user_id = subscriptions.user_id
+`
+
+type ListAllSubscriptionsRow struct {
+	SinkID uuid.UUID
+	PageID uuid.UUID
+	UserID uuid.UUID
+}
+
+// Subscriptions of former members are left out.
+func (q *Queries) ListAllSubscriptions(ctx context.Context) ([]ListAllSubscriptionsRow, error) {
+	rows, err := q.db.Query(ctx, listAllSubscriptions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAllSubscriptionsRow
+	for rows.Next() {
+		var i ListAllSubscriptionsRow
+		if err := rows.Scan(&i.SinkID, &i.PageID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listInvitationsTo = `-- name: ListInvitationsTo :many
@@ -525,17 +682,29 @@ func (q *Queries) ListMembers(ctx context.Context, tenantID uuid.UUID) ([]ListMe
 }
 
 const listSinks = `-- name: ListSinks :many
-SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
-FROM sinks WHERE tenant_id = $1
-ORDER BY lower(name), id
+SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::boolean AS has_token,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds') AS reports,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
+       AND sink_connections.connected) AS connections,
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
+WHERE sinks.tenant_id = $1
+ORDER BY lower(sinks.name), sinks.id
 `
 
 type ListSinksRow struct {
-	ID       uuid.UUID
-	Name     string
-	Type     string
-	Url      string
-	HasToken bool
+	ID             uuid.UUID
+	Name           string
+	Type           string
+	Url            string
+	HasToken       bool
+	Reports        int64
+	Connections    int64
+	LastDeliveryAt pgtype.Timestamptz
+	LastError      pgtype.Text
+	LastErrorAt    pgtype.Timestamptz
 }
 
 func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSinksRow, error) {
@@ -553,6 +722,11 @@ func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSink
 			&i.Type,
 			&i.Url,
 			&i.HasToken,
+			&i.Reports,
+			&i.Connections,
+			&i.LastDeliveryAt,
+			&i.LastError,
+			&i.LastErrorAt,
 		); err != nil {
 			return nil, err
 		}
@@ -662,6 +836,36 @@ func (q *Queries) ListTenants(ctx context.Context, userID uuid.UUID) ([]ListTena
 	for rows.Next() {
 		var i ListTenantsRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUsedKnotKeys = `-- name: ListUsedKnotKeys :many
+SELECT user_id, key FROM knot_keys
+WHERE EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = knot_keys.user_id)
+`
+
+type ListUsedKnotKeysRow struct {
+	UserID uuid.UUID
+	Key    []byte
+}
+
+func (q *Queries) ListUsedKnotKeys(ctx context.Context) ([]ListUsedKnotKeysRow, error) {
+	rows, err := q.db.Query(ctx, listUsedKnotKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUsedKnotKeysRow
+	for rows.Next() {
+		var i ListUsedKnotKeysRow
+		if err := rows.Scan(&i.UserID, &i.Key); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -787,6 +991,62 @@ type SaveKnotKeyParams struct {
 
 func (q *Queries) SaveKnotKey(ctx context.Context, arg SaveKnotKeyParams) error {
 	_, err := q.db.Exec(ctx, saveKnotKey, arg.UserID, arg.Key, arg.ExpiresOn)
+	return err
+}
+
+const saveSinkConnection = `-- name: SaveSinkConnection :exec
+INSERT INTO sink_connections (sink_id, tenant_id, replica_id, connected)
+SELECT sinks.id, sinks.tenant_id, $1::uuid, $2::boolean
+FROM sinks WHERE sinks.id = $3::uuid
+ON CONFLICT (sink_id, replica_id) DO UPDATE SET connected = excluded.connected
+`
+
+type SaveSinkConnectionParams struct {
+	ReplicaID uuid.UUID
+	Connected bool
+	SinkID    uuid.UUID
+}
+
+// The sink may have been deleted meanwhile.
+func (q *Queries) SaveSinkConnection(ctx context.Context, arg SaveSinkConnectionParams) error {
+	_, err := q.db.Exec(ctx, saveSinkConnection, arg.ReplicaID, arg.Connected, arg.SinkID)
+	return err
+}
+
+const saveSinkDelivery = `-- name: SaveSinkDelivery :exec
+INSERT INTO sink_activity (sink_id, tenant_id, last_delivery_at)
+SELECT sinks.id, sinks.tenant_id, $1::timestamptz
+FROM sinks WHERE sinks.id = $2::uuid
+ON CONFLICT (sink_id) DO UPDATE
+SET last_delivery_at = greatest(sink_activity.last_delivery_at, excluded.last_delivery_at)
+`
+
+type SaveSinkDeliveryParams struct {
+	At     time.Time
+	SinkID uuid.UUID
+}
+
+func (q *Queries) SaveSinkDelivery(ctx context.Context, arg SaveSinkDeliveryParams) error {
+	_, err := q.db.Exec(ctx, saveSinkDelivery, arg.At, arg.SinkID)
+	return err
+}
+
+const saveSinkError = `-- name: SaveSinkError :exec
+INSERT INTO sink_activity (sink_id, tenant_id, last_error, last_error_at)
+SELECT sinks.id, sinks.tenant_id, $1::text, $2::timestamptz
+FROM sinks WHERE sinks.id = $3::uuid
+ON CONFLICT (sink_id) DO UPDATE
+SET last_error = excluded.last_error, last_error_at = excluded.last_error_at
+`
+
+type SaveSinkErrorParams struct {
+	Error  string
+	At     time.Time
+	SinkID uuid.UUID
+}
+
+func (q *Queries) SaveSinkError(ctx context.Context, arg SaveSinkErrorParams) error {
+	_, err := q.db.Exec(ctx, saveSinkError, arg.Error, arg.At, arg.SinkID)
 	return err
 }
 

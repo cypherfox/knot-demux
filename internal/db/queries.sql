@@ -123,13 +123,27 @@ WHERE id = $1 AND email = $2 AND expires_at > sqlc.arg(now)::timestamptz
 RETURNING tenant_id;
 
 -- name: ListSinks :many
-SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
-FROM sinks WHERE tenant_id = $1
-ORDER BY lower(name), id;
+SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::boolean AS has_token,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds') AS reports,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
+       AND sink_connections.connected) AS connections,
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
+WHERE sinks.tenant_id = $1
+ORDER BY lower(sinks.name), sinks.id;
 
 -- name: GetSink :one
-SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
-FROM sinks WHERE tenant_id = $1 AND id = $2;
+SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::boolean AS has_token,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds') AS reports,
+    (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
+     WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
+       AND sink_connections.connected) AS connections,
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
+WHERE sinks.tenant_id = $1 AND sinks.id = $2;
 
 -- name: LockSink :one
 SELECT id, name, type, url, token FROM sinks WHERE tenant_id = $1 AND id = $2 FOR UPDATE;
@@ -172,3 +186,60 @@ ON CONFLICT (sink_id, page_id) DO UPDATE SET subtree = excluded.subtree, user_id
 -- name: DeleteSubscriptions :exec
 DELETE FROM subscriptions
 WHERE tenant_id = $1 AND sink_id = $2 AND page_id = ANY (sqlc.arg(page_ids)::uuid[]);
+
+-- name: ForgetSinkConnections :exec
+DELETE FROM sink_connections WHERE tenant_id = $1 AND sink_id = $2;
+
+-- name: ForgetSinkActivity :exec
+DELETE FROM sink_activity WHERE tenant_id = $1 AND sink_id = $2;
+
+-- The queries below are for the forwarder, which works for all tenants.
+
+-- name: EnterForwarder :exec
+SELECT set_config('demux.forwarder', 'on', true);
+
+-- name: ListAllSinks :many
+SELECT id, type, url, token FROM sinks;
+
+-- name: ListAllSubscriptions :many
+-- Subscriptions of former members are left out.
+SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.user_id
+FROM subscriptions JOIN memberships
+    ON memberships.tenant_id = subscriptions.tenant_id AND memberships.user_id = subscriptions.user_id;
+
+-- name: ListUsedKnotKeys :many
+SELECT user_id, key FROM knot_keys
+WHERE EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = knot_keys.user_id);
+
+-- name: KeepReplica :one
+-- Returns whether the replica was unknown, so that its earlier reports are gone.
+INSERT INTO replicas (id) VALUES ($1)
+ON CONFLICT (id) DO UPDATE SET seen_at = now()
+RETURNING (xmax = 0)::boolean AS is_new;
+
+-- name: DeleteStaleReplicas :exec
+DELETE FROM replicas WHERE seen_at < now() - interval '1 minute';
+
+-- name: DeleteReplica :exec
+DELETE FROM replicas WHERE id = $1;
+
+-- name: SaveSinkConnection :exec
+-- The sink may have been deleted meanwhile.
+INSERT INTO sink_connections (sink_id, tenant_id, replica_id, connected)
+SELECT sinks.id, sinks.tenant_id, sqlc.arg(replica_id)::uuid, sqlc.arg(connected)::boolean
+FROM sinks WHERE sinks.id = sqlc.arg(sink_id)::uuid
+ON CONFLICT (sink_id, replica_id) DO UPDATE SET connected = excluded.connected;
+
+-- name: SaveSinkDelivery :exec
+INSERT INTO sink_activity (sink_id, tenant_id, last_delivery_at)
+SELECT sinks.id, sinks.tenant_id, sqlc.arg(at)::timestamptz
+FROM sinks WHERE sinks.id = sqlc.arg(sink_id)::uuid
+ON CONFLICT (sink_id) DO UPDATE
+SET last_delivery_at = greatest(sink_activity.last_delivery_at, excluded.last_delivery_at);
+
+-- name: SaveSinkError :exec
+INSERT INTO sink_activity (sink_id, tenant_id, last_error, last_error_at)
+SELECT sinks.id, sinks.tenant_id, sqlc.arg(error)::text, sqlc.arg(at)::timestamptz
+FROM sinks WHERE sinks.id = sqlc.arg(sink_id)::uuid
+ON CONFLICT (sink_id) DO UPDATE
+SET last_error = excluded.last_error, last_error_at = excluded.last_error_at;

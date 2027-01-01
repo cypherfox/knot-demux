@@ -29,19 +29,35 @@ var server = sync.OnceValues(func() (string, error) {
 	if u := os.Getenv("TEST_DATABASE_URL"); u != "" {
 		return u, nil
 	}
+	// Docker Desktop forwards the port a little late, and now and then never.
+	// Then another container helps.
+	var err error
+	for range 3 {
+		var dbURL string
+		if dbURL, err = startContainer(); err == nil {
+			return dbURL, nil
+		}
+		fmt.Fprintln(os.Stderr, "testdb: postgres did not start:", err)
+	}
+	return "", err
+})
+
+func startContainer() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, err := postgres.Run(ctx, Image,
 		postgres.WithUsername("postgres"),
 		postgres.WithPassword("postgres"),
 		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").WithOccurrence(2)),
+			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
+			wait.ForListeningPort("5432/tcp").WithStartupTimeout(15*time.Second)),
 	)
 	if err != nil {
+		_ = testcontainers.TerminateContainer(c)
 		return "", err
 	}
 	return c.ConnectionString(ctx, "sslmode=disable")
-})
+}
 
 // New creates an empty database and returns its URL. The URL's role owns the
 // database but, as in production, is no superuser: row-level security does not

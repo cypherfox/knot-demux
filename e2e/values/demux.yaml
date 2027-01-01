@@ -6,6 +6,8 @@ database:
 publicUrl: http://demux
 knot:
   url: http://knot
+  existingSecretName: knot-hook
+  existingSecretKey: token
 # The client ID and secret come from e2e/run.sh, which registers demux.
 oidc:
   issuer: http://zitadel:8080
@@ -15,5 +17,5 @@ oidc:
 # Protects nothing: the database lives only as long as a run.
 encryption:
   key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
-# The test receiver of later slices.
+# The receiver in e2e/tests/forwarding.spec.ts.
 allowedReceivers: [receiver]

@@ -25,6 +25,7 @@ func with(vars map[string]string) func(string) string {
 		"DEMUX_OIDC_CLIENT_ID": "demux",
 		"DEMUX_ENCRYPTION_KEY": testKey,
 		"DEMUX_KNOT_URL":       "https://knot.example.com/",
+		"DEMUX_HOOK_TOKEN":     "0123456789abcdef",
 	}
 	maps.Copy(all, vars)
 	return env(all)
@@ -48,6 +49,7 @@ func TestConfigDefaults(t *testing.T) {
 		MaxSinksPerTenant:       50,
 		MaxSubscriptionsPerSink: 500,
 		KnotURL:                 "https://knot.example.com",
+		HookToken:               "0123456789abcdef",
 		EncryptionKey:           key,
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -100,6 +102,9 @@ func TestConfigRejects(t *testing.T) {
 		"key is not base64":    {map[string]string{"DEMUX_ENCRYPTION_KEY": "a secret of exactly 32 characters"}, "DEMUX_ENCRYPTION_KEY"},
 		"no Knot URL":          {map[string]string{"DEMUX_KNOT_URL": ""}, "DEMUX_KNOT_URL"},
 		"Knot URL is no URL":   {map[string]string{"DEMUX_KNOT_URL": "knot.example.com"}, "DEMUX_KNOT_URL"},
+		"no hook token":        {map[string]string{"DEMUX_HOOK_TOKEN": ""}, "DEMUX_HOOK_TOKEN"},
+		"short hook token":     {map[string]string{"DEMUX_HOOK_TOKEN": "guess me"}, "DEMUX_HOOK_TOKEN"},
+		"hook token, no ASCII": {map[string]string{"DEMUX_HOOK_TOKEN": "0123456789abcdefé"}, "DEMUX_HOOK_TOKEN"},
 		"sink limit no number": {map[string]string{"DEMUX_MAX_SINKS_PER_TENANT": "x"}, "DEMUX_MAX_SINKS_PER_TENANT"},
 		"bad exception":        {map[string]string{"DEMUX_ALLOWED_RECEIVERS": "10.0.0.0/99"}, "DEMUX_ALLOWED_RECEIVERS"},
 		"limit is negative":    {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "-1"}, "DEMUX_MAX_TENANTS_PER_USER"},
