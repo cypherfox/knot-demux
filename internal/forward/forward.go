@@ -37,8 +37,18 @@ type Sink struct {
 	Problem string
 }
 
-// Subscription is a page that a sink follows with a member's access to Knot.
-type Subscription struct{ Sink, Page, User uuid.UUID }
+// Subscription is a page that a sink follows with a member's access to Knot,
+// alone or with the pages below it.
+type Subscription struct {
+	Sink, Page, User uuid.UUID
+	Subtree          bool
+}
+
+// Covered is a page that is followed, or is below one that is (the root).
+type Covered struct{ Root, Page uuid.UUID }
+
+// Follower is a user with a followed page that covers the page in question.
+type Follower struct{ UserID, RootID uuid.UUID }
 
 // Routes decide where events go.
 type Routes struct {
@@ -65,6 +75,15 @@ type Store interface {
 	KeepAlive(ctx context.Context, replica uuid.UUID) (bool, error)
 	Report(ctx context.Context, replica uuid.UUID, news []Status) error
 	Leave(ctx context.Context, replica uuid.UUID) error
+
+	// SavePages keeps all covered pages that a user sees, as requested from
+	// Knot at the given time. Earlier pages that are missing count as gone.
+	SavePages(ctx context.Context, user uuid.UUID, asked time.Time, covered []Covered) error
+	// Recall notes what a change of this kind means for the saved pages. It
+	// returns who saw the page after recent, or when it was archived.
+	Recall(ctx context.Context, kind string, page uuid.UUID, at, recent time.Time) ([]Follower, error)
+	// Forget removes saved pages that are of no more use.
+	Forget(ctx context.Context, recent time.Time) error
 }
 
 // PageSource lists the pages that the owner of a key can see.
@@ -100,9 +119,9 @@ type Forwarder struct {
 
 // routes is a consistent view that is replaced as a whole.
 type routes struct {
-	byPage map[uuid.UUID][]Subscription
-	target map[uuid.UUID]*running // by sink
-	access map[uuid.UUID]*access  // by user
+	byUser map[uuid.UUID]map[uuid.UUID][]Subscription // then by page
+	target map[uuid.UUID]*running                     // by sink
+	access map[uuid.UUID]*access                      // by user
 }
 
 type running struct {
@@ -203,7 +222,7 @@ func (f *Forwarder) load(ctx context.Context) error {
 	}
 	old := f.routes.Load()
 	next := &routes{
-		byPage: map[uuid.UUID][]Subscription{},
+		byUser: map[uuid.UUID]map[uuid.UUID][]Subscription{},
 		target: f.startTargets(data.Sinks),
 		access: map[uuid.UUID]*access{},
 	}
@@ -211,21 +230,26 @@ func (f *Forwarder) load(ctx context.Context) error {
 		if a := old.access[user]; a != nil && a.key == key {
 			next.access[user] = a
 		} else {
-			next.access[user] = &access{key: key}
+			next.access[user] = &access{user: user, key: key}
 		}
 	}
 	known := map[Subscription]bool{}
-	for _, subs := range old.byPage {
-		for _, s := range subs {
-			known[s] = true
+	for _, byPage := range old.byUser {
+		for _, subs := range byPage {
+			for _, s := range subs {
+				known[s] = true
+			}
 		}
 	}
 	var stale []*access
 	for _, s := range data.Subscriptions {
-		next.byPage[s.Page] = append(next.byPage[s.Page], s)
-		// A new subscription can be for a page that is newer than the last
-		// list of pages.
-		if a := next.access[s.User]; a != nil && !known[s] && !a.sees(s.Page, f.Now()) {
+		if next.byUser[s.User] == nil {
+			next.byUser[s.User] = map[uuid.UUID][]Subscription{}
+		}
+		next.byUser[s.User][s.Page] = append(next.byUser[s.User][s.Page], s)
+		// The page can be newer than the last list, and the pages that it
+		// covers must be saved.
+		if a := next.access[s.User]; a != nil && !known[s] {
 			stale = append(stale, a)
 		}
 	}

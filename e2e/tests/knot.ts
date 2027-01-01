@@ -50,6 +50,24 @@ export class KnotUser {
     await this.call('PUT', `/api/docs/${page}/restricted`, { restricted: true })
   }
 
+  async move(page: string, parent_id: string | null) {
+    await this.call('POST', `/api/docs/${page}/move`, { parent_id })
+  }
+
+  /** Archives a page and those below it. */
+  async archive(page: string) {
+    await this.call('DELETE', `/api/docs/${page}`, {})
+  }
+
+  async restore(page: string) {
+    await this.call('POST', `/api/docs/${page}/restore`, {})
+  }
+
+  /** Deletes an archived page for good, with those below it. */
+  async purge(page: string) {
+    await this.call('POST', `/api/docs/${page}/purge`, {})
+  }
+
   /** Adds a paragraph to a page. */
   async write(page: string, text: string) {
     await this.call('POST', `/api/docs/${page}/markdown`, text, 'text/markdown')
