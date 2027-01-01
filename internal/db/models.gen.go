@@ -30,6 +30,11 @@ type Membership struct {
 	Role     string
 }
 
+type Replica struct {
+	ID     uuid.UUID
+	SeenAt time.Time
+}
+
 type Session struct {
 	TokenHash []byte
 	UserID    uuid.UUID
@@ -44,6 +49,21 @@ type Sink struct {
 	Url       string
 	Token     []byte
 	CreatedAt time.Time
+}
+
+type SinkActivity struct {
+	SinkID         uuid.UUID
+	TenantID       uuid.UUID
+	LastDeliveryAt pgtype.Timestamptz
+	LastError      pgtype.Text
+	LastErrorAt    pgtype.Timestamptz
+}
+
+type SinkConnection struct {
+	SinkID    uuid.UUID
+	TenantID  uuid.UUID
+	ReplicaID uuid.UUID
+	Connected bool
 }
 
 type Subscription struct {

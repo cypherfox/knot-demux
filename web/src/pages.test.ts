@@ -22,8 +22,8 @@ beforeEach(() => {
   answers['GET /tenants/t-docs'] = () => json(200, docs)
   answers['GET /tenants/t-docs/members'] = () => json(200, [])
   answers['GET /tenants/t-docs/sinks'] = () =>
-    json(200, [{ id: 's-1', name: 'Search index', type: 'knot-websocket', url: 'wss://hooks.example.com/', has_token: false }])
-  answers[`GET ${sinkPath}`] = () => json(200, { id: 's-1', name: 'Search index', type: 'knot-websocket', url: 'wss://hooks.example.com/', has_token: false })
+    json(200, [{ id: 's-1', name: 'Search index', type: 'knot-websocket', url: 'wss://hooks.example.com/', has_token: false, status: { state: 'connected' } }])
+  answers[`GET ${sinkPath}`] = () => json(200, { id: 's-1', name: 'Search index', type: 'knot-websocket', url: 'wss://hooks.example.com/', has_token: false, status: { state: 'connected' } })
   answers['GET /knot-key'] = () => json(200, { stored: false })
   answers['GET /pages'] = () => json(200, pages)
   follow('shown')

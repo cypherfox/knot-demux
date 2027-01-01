@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
@@ -51,8 +52,10 @@ func (s *apiServer) seal(token string, sink uuid.UUID) []byte {
 	if token == "" {
 		return nil
 	}
-	return s.secrets.Seal(token, "sink "+sink.String())
+	return s.secrets.Seal(token, tokenOwner(sink))
 }
+
+func tokenOwner(sink uuid.UUID) string { return "sink " + sink.String() }
 
 // ListSinks implements api.StrictServerInterface.
 func (s *apiServer) ListSinks(ctx context.Context, r api.ListSinksRequestObject) (api.ListSinksResponseObject, error) {
@@ -158,6 +161,7 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 		if r.Body.Name != nil {
 			sink.Name = name
 		}
+		moved := r.Body.Token != nil || (r.Body.Url != nil && url != sink.Url)
 		if r.Body.Url != nil && url != sink.Url {
 			// Otherwise a member could read the stored token by having it
 			// sent to a receiver of their own.
@@ -169,10 +173,23 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 		if r.Body.Token != nil {
 			sink.Token = s.seal(token, sink.ID)
 		}
-		out = apiSink(db.GetSinkRow{ID: sink.ID, Name: sink.Name, Type: sink.Type, Url: sink.Url, HasToken: sink.Token != nil})
-		return q.ChangeSink(ctx, db.ChangeSinkParams{
+		if err := q.ChangeSink(ctx, db.ChangeSinkParams{
 			TenantID: r.TenantId, ID: sink.ID, Name: sink.Name, Url: sink.Url, Token: sink.Token,
-		})
+		}); err != nil {
+			return err
+		}
+		if moved {
+			// The status was about another receiver.
+			if err := q.ForgetSinkConnections(ctx, db.ForgetSinkConnectionsParams{TenantID: r.TenantId, SinkID: sink.ID}); err != nil {
+				return err
+			}
+			if err := q.ForgetSinkActivity(ctx, db.ForgetSinkActivityParams{TenantID: r.TenantId, SinkID: sink.ID}); err != nil {
+				return err
+			}
+		}
+		row, err := q.GetSink(ctx, db.GetSinkParams{TenantID: r.TenantId, ID: sink.ID})
+		out = apiSink(row)
+		return err
 	})
 	return api.ChangeSink200JSONResponse(out), err
 }
@@ -190,5 +207,27 @@ func (s *apiServer) DeleteSink(ctx context.Context, r api.DeleteSinkRequestObjec
 }
 
 func apiSink(s db.GetSinkRow) api.Sink {
-	return api.Sink{Id: s.ID, Name: s.Name, Type: api.SinkType(s.Type), Url: s.Url, HasToken: s.HasToken}
+	status := api.SinkStatus{State: api.Disconnected, LastError: textPtr(s.LastError)}
+	switch {
+	case s.Reports == 0:
+		status.State = api.Connecting
+	case s.Connections == s.Reports:
+		status.State = api.Connected
+	case s.Connections > 0:
+		status.State = api.Partly
+	}
+	if s.LastErrorAt.Valid {
+		status.LastErrorAt = &s.LastErrorAt.Time
+	}
+	if s.LastDeliveryAt.Valid {
+		status.LastDeliveryAt = &s.LastDeliveryAt.Time
+	}
+	return api.Sink{Id: s.ID, Name: s.Name, Type: api.SinkType(s.Type), Url: s.Url, HasToken: s.HasToken, Status: status}
+}
+
+func textPtr(t pgtype.Text) *string {
+	if !t.Valid {
+		return nil
+	}
+	return &t.String
 }

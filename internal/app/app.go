@@ -13,6 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cypherfox/knot-demux/internal/db"
+	"github.com/cypherfox/knot-demux/internal/forward"
+	"github.com/cypherfox/knot-demux/internal/knot"
 	"github.com/cypherfox/knot-demux/internal/receiver"
 	"github.com/cypherfox/knot-demux/internal/secret"
 )
@@ -29,6 +32,7 @@ type Server struct {
 	ln   net.Listener
 	pool *pgxpool.Pool
 	http *http.Server
+	fwd  *forward.Forwarder
 }
 
 // New migrates the database and starts listening. The caller must call Serve
@@ -62,11 +66,25 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 		pool.Close()
 		return nil, err
 	}
+	now := cfg.Now
+	if now == nil {
+		now = time.Now
+	}
+	fwd := forward.New(forward.Config{
+		Store:     &routeStore{pool: pool, queries: db.New(pool), secrets: secrets, log: log},
+		Knot:      knot.NewClient(cfg.KnotURL),
+		Receivers: receiver.Rules{Allowed: cfg.AllowedReceivers, Lookup: cfg.LookupHost, Connect: cfg.ConnectReceiver},
+		CAs:       cfg.ReceiverCAs,
+		HookToken: cfg.HookToken,
+		Now:       now,
+		Log:       log,
+	})
 	return &Server{
 		ln:   ln,
 		pool: pool,
+		fwd:  fwd,
 		http: &http.Server{
-			Handler:           routes(cfg, pool, secrets, assets, log),
+			Handler:           routes(cfg, pool, secrets, assets, fwd, log),
 			ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		},
@@ -82,9 +100,20 @@ func (s *Server) Close() error {
 	return s.ln.Close()
 }
 
-// Serve handles requests until ctx ends, then lets running requests finish.
+// Serve handles requests and forwards events until ctx ends, then lets running
+// requests and deliveries finish.
 func (s *Server) Serve(ctx context.Context) error {
 	defer s.pool.Close()
+	ctx, stopForwarding := context.WithCancel(ctx)
+	forwarded := make(chan struct{})
+	go func() {
+		defer close(forwarded)
+		s.fwd.Run(ctx)
+	}()
+	defer func() {
+		stopForwarding()
+		<-forwarded
+	}()
 	failed := make(chan error, 1)
 	go func() { failed <- s.http.Serve(s.ln) }()
 	select {

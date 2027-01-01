@@ -491,7 +491,7 @@ components:
       enum: [knot-websocket]
     Sink:
       type: object
-      required: [id, name, type, url, has_token]
+      required: [id, name, type, url, has_token, status]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -500,6 +500,23 @@ components:
         has_token:
           type: boolean
           description: Whether a token is stored. The token itself is never returned.
+        status: { $ref: "#/components/schemas/SinkStatus" }
+    SinkStatus:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          description: >-
+            Each replica of demux has a connection of its own. Partly means that
+            only some of them are connected, and connecting that none has tried yet.
+          enum: [connecting, connected, partly, disconnected]
+        last_error: { type: string }
+        last_error_at: { type: string, format: date-time }
+        last_delivery_at:
+          type: string
+          format: date-time
+          description: When an event was last sent because of this sink.
     NewSink:
       type: object
       required: [name, type, url]

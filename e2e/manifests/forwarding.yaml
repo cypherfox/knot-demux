@@ -1,0 +1,16 @@
+# The token with which Knot connects to demux.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: knot-hook
+stringData:
+  token: e2e-hook-token-of-knot
+---
+# Receives events in the pod of the browser tests.
+apiVersion: v1
+kind: Service
+metadata:
+  name: receiver
+spec:
+  selector: { job-name: browser-tests }
+  ports: [{ port: 9000 }]

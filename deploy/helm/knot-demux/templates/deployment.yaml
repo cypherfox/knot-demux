@@ -48,6 +48,11 @@ spec:
               value: {{ required "set publicUrl" .Values.publicUrl | quote }}
             - name: DEMUX_KNOT_URL
               value: {{ required "set knot.url" .Values.knot.url | quote }}
+            - name: DEMUX_HOOK_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.knot.existingSecretName | default (include "knot-demux.fullname" .) }}
+                  key: {{ ternary .Values.knot.existingSecretKey "hook-token" (ne .Values.knot.existingSecretName "") }}
             {{- with .Values.oidc }}
             - name: DEMUX_OIDC_ISSUER
               value: {{ required "set oidc.issuer" .issuer | quote }}

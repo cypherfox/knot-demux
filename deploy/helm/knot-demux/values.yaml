@@ -28,6 +28,13 @@ publicUrl: ""
 # Demux reads pages there with the API keys that users enter.
 knot:
   url: ""
+  # Knot must present this token to send its events: at least 16 characters.
+  # Set hookToken, or name an existing Secret that holds it. In Knot, set the
+  # same token and <publicUrl>/knot/events as URL of the change event hook, with
+  # wss:// in place of https://.
+  hookToken: ""
+  existingSecretName: ""
+  existingSecretKey: hook-token
 
 oidc:
   issuer: ""

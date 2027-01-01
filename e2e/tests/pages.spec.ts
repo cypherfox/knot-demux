@@ -1,16 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { KnotUser } from './knot'
-import { logIn } from './users'
-
-async function saveKey(page: Page, key: string) {
-  await page.getByRole('link', { name: 'Knot key', exact: true }).click()
-  await page.getByLabel('Key', { exact: true }).fill(key)
-  await page.getByLabel('The key never expires').check()
-  await page.getByRole('button', { name: /^(Save|Replace) key$/ }).click()
-}
+import { logIn, saveKey } from './users'
 
 test('members follow the pages that they can see in Knot', async ({ page, browser }) => {
-  const owner = await KnotUser.owner('owner@example.com')
+  const owner = await KnotUser.owner()
   const member = await owner.addMember('member@example.com')
   const handbook = await owner.createPage('Handbook')
   await owner.createPage('Guide', handbook)

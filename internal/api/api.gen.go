@@ -34,6 +34,30 @@ func (e Role) Valid() bool {
 	}
 }
 
+// Defines values for SinkStatusState.
+const (
+	Connected    SinkStatusState = "connected"
+	Connecting   SinkStatusState = "connecting"
+	Disconnected SinkStatusState = "disconnected"
+	Partly       SinkStatusState = "partly"
+)
+
+// Valid indicates whether the value is a known member of the SinkStatusState enum.
+func (e SinkStatusState) Valid() bool {
+	switch e {
+	case Connected:
+		return true
+	case Connecting:
+		return true
+	case Disconnected:
+		return true
+	case Partly:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SinkType.
 const (
 	KnotWebsocket SinkType = "knot-websocket"
@@ -171,6 +195,7 @@ type Sink struct {
 	HasToken bool               `json:"has_token"`
 	Id       openapi_types.UUID `json:"id"`
 	Name     string             `json:"name"`
+	Status   SinkStatus         `json:"status"`
 
 	// Type How events are delivered. knot-websocket works like Knot's own change event hook.
 	Type SinkType `json:"type"`
@@ -187,6 +212,20 @@ type SinkChange struct {
 	// Url If a token is stored, a new URL also needs the token property, so that nobody can send a stored token elsewhere.
 	Url *string `json:"url,omitempty"`
 }
+
+// SinkStatus defines model for SinkStatus.
+type SinkStatus struct {
+	// LastDeliveryAt When an event was last sent because of this sink.
+	LastDeliveryAt *time.Time `json:"last_delivery_at,omitempty"`
+	LastError      *string    `json:"last_error,omitempty"`
+	LastErrorAt    *time.Time `json:"last_error_at,omitempty"`
+
+	// State Each replica of demux has a connection of its own. Partly means that only some of them are connected, and connecting that none has tried yet.
+	State SinkStatusState `json:"state"`
+}
+
+// SinkStatusState Each replica of demux has a connection of its own. Partly means that only some of them are connected, and connecting that none has tried yet.
+type SinkStatusState string
 
 // SinkType How events are delivered. knot-websocket works like Knot's own change event hook.
 type SinkType string

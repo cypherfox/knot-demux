@@ -142,7 +142,7 @@ install_zitadel() {
     --values e2e/values/zitadel.yaml --wait --timeout 4m
 }
 
-# Registers demux in Zitadel and creates three users, of whom only bob lacks
+# Registers demux in Zitadel and creates four users, of whom only bob lacks
 # the role that demux requires. The client's ID and secret go to a values file.
 provision_zitadel() {
   local token forward port policy project user id
@@ -200,7 +200,7 @@ provision_zitadel() {
     "devMode": true
   }' | jq -e '{oidc: {clientId: (.clientId // error), clientSecret: (.clientSecret // error)}}' >"$logs/demux-client.json"
 
-  for user in alice bob carol; do
+  for user in alice bob carol dave; do
     id=$(zitadel POST /v2/users/human "$(jq -n --arg name "$user" '{
       username: $name,
       profile: {givenName: ($name[:1] | ascii_upcase + $name[1:]), familyName: "Example"},
@@ -213,6 +213,7 @@ provision_zitadel() {
 }
 
 install_knot() {
+  k apply -f e2e/manifests/forwarding.yaml
   h install knot oci://ghcr.io/opendefensecloud/charts/knot --version "$KNOT_CHART_VERSION" \
     --values e2e/values/knot.yaml --wait --timeout 5m
 }

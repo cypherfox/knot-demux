@@ -19,7 +19,7 @@ import (
 
 const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
-func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, log *slog.Logger) http.Handler {
+func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, hook http.Handler, log *slog.Logger) http.Handler {
 	queries := db.New(pool)
 	login := newLogin(cfg, queries, log)
 	mux := http.NewServeMux()
@@ -38,6 +38,7 @@ func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, l
 	})
 	mux.HandleFunc("GET /auth/login", login.start)
 	mux.HandleFunc("GET /auth/callback", login.finish)
+	mux.Handle("GET /knot/events", hook)
 	mux.Handle("/api/", (&apiServer{
 		login: login, queries: queries, pool: pool, log: log, maxTenants: cfg.MaxTenantsPerUser,
 		maxSinks: cfg.MaxSinksPerTenant, secrets: secrets,

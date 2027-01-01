@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -14,6 +15,9 @@ import (
 	"github.com/cypherfox/knot-demux/internal/receiver"
 	"github.com/cypherfox/knot-demux/internal/secret"
 )
+
+// minHookToken keeps the token from being guessed.
+const minHookToken = 16
 
 // Config holds the server's settings.
 type Config struct {
@@ -30,12 +34,19 @@ type Config struct {
 	MaxSubscriptionsPerSink int
 	// KnotURL is the address of the Knot instance, without a trailing slash.
 	KnotURL string
+	// HookToken is what Knot must present to send events. Without one, all
+	// connections are refused.
+	HookToken string
 	// EncryptionKey protects the secrets in the database. It has 32 bytes.
 	EncryptionKey []byte
 	// AllowedReceivers are the operator's exceptions from the address rules.
 	AllowedReceivers receiver.Exceptions
 	// LookupHost replaces DNS in tests.
 	LookupHost receiver.LookupFunc
+	// ConnectReceiver replaces the network in tests.
+	ConnectReceiver receiver.ConnectFunc
+	// ReceiverCAs replaces the trusted certificate authorities in tests.
+	ReceiverCAs *x509.CertPool
 	// Now replaces the clock in tests.
 	Now func() time.Time
 }
@@ -57,6 +68,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Addr:        cmp.Or(getenv("DEMUX_ADDR"), ":8080"),
 		DatabaseURL: getenv("DEMUX_DATABASE_URL"),
+		HookToken:   getenv("DEMUX_HOOK_TOKEN"),
 		KnotURL:     strings.TrimSuffix(getenv("DEMUX_KNOT_URL"), "/"),
 		PublicURL:   strings.TrimSuffix(getenv("DEMUX_PUBLIC_URL"), "/"),
 		OIDC: OIDCConfig{
@@ -70,7 +82,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	}
 	for _, name := range []string{
 		"DEMUX_DATABASE_URL", "DEMUX_PUBLIC_URL", "DEMUX_OIDC_ISSUER", "DEMUX_OIDC_CLIENT_ID", "DEMUX_ENCRYPTION_KEY",
-		"DEMUX_KNOT_URL",
+		"DEMUX_KNOT_URL", "DEMUX_HOOK_TOKEN",
 	} {
 		if getenv(name) == "" {
 			return Config{}, fmt.Errorf("%s is required", name)
@@ -89,6 +101,9 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%s must be a whole number, 0 or more", name)
 		}
 		*limit.value = n
+	}
+	if len(cfg.HookToken) < minHookToken || strings.ContainsFunc(cfg.HookToken, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return Config{}, fmt.Errorf("DEMUX_HOOK_TOKEN must have at least %d characters, all printable ASCII without spaces", minHookToken)
 	}
 	var err error
 	if cfg.EncryptionKey, err = base64.StdEncoding.DecodeString(getenv("DEMUX_ENCRYPTION_KEY")); err != nil || len(cfg.EncryptionKey) != secret.KeySize {
