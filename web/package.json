@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "generate": "openapi-ts",
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run"
   },
@@ -11,6 +12,7 @@
     "vue": "3.5.49"
   },
   "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@vitejs/plugin-vue": "6.1.2",

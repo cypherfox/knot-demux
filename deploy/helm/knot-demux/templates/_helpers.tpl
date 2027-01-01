@@ -18,3 +18,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
+
+{{/* Not empty if the chart creates a Secret of its own. */}}
+{{- define "knot-demux.ownSecret" -}}
+{{- if or (not .Values.database.existingSecretName) (and .Values.oidc.clientSecret (not .Values.oidc.existingSecretName)) -}}
+true
+{{- end -}}
+{{- end -}}

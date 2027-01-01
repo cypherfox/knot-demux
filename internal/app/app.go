@@ -52,7 +52,7 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 		ln:   ln,
 		pool: pool,
 		http: &http.Server{
-			Handler:           routes(pool, assets, log),
+			Handler:           routes(cfg, pool, assets, log),
 			ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		},

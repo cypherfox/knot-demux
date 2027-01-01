@@ -1,0 +1,81 @@
+openapi: 3.0.3
+info:
+  title: knot-demux API
+  version: "1"
+  description: >-
+    Browsers authenticate with a session cookie, which the login at
+    /auth/login sets. Requests that change something must repeat the session's
+    CSRF token in the X-CSRF-Token header.
+servers:
+  - url: /api
+security:
+  - session: []
+paths:
+  /session:
+    get:
+      operationId: getSession
+      summary: Show who is logged in
+      responses:
+        "200":
+          description: The current session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSession
+      summary: Log out
+      responses:
+        "200":
+          description: The session has ended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoggedOut" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-demux_session
+  responses:
+    Error:
+      description: The request was refused
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Session:
+      type: object
+      required: [user, csrf_token]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        csrf_token:
+          type: string
+          description: Send this in the X-CSRF-Token header with every change.
+    User:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          description: The name to show. Never empty.
+        email:
+          type: string
+          description: Empty if the identity provider does not share it.
+    LoggedOut:
+      type: object
+      required: [redirect_url]
+      properties:
+        redirect_url:
+          type: string
+          description: >-
+            Where the browser should go next. This ends the session at the
+            identity provider too, if the provider supports it.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
