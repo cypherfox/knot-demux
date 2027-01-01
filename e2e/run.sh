@@ -145,7 +145,7 @@ install_zitadel() {
 # Registers demux in Zitadel and creates two users, of whom only alice has the
 # role that demux requires. The client's ID and secret go to a values file.
 provision_zitadel() {
-  local token forward port project user id
+  local token forward port policy project user id
   token=$(k get secret iam-admin-pat -o jsonpath='{.data.pat}' | base64 -d)
   # Not through k: $! would be the shell around kubectl, and killing that would
   # leave kubectl running.
@@ -161,15 +161,30 @@ provision_zitadel() {
   [[ -n $port ]] || { echo "error: cannot reach Zitadel" >&2; return 1; }
 
   # zitadel <method> <path> [body]. Zitadel finds its instance by host name.
+  # It reports ready before its REST gateway has reached its own gRPC server.
+  # Until then the gateway answers 503 without having done anything.
   zitadel() {
-    curl --silent --show-error --fail-with-body --max-time 20 --request "$1" \
-      --header 'Host: zitadel:8080' --header "Authorization: Bearer $token" \
-      --header 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:$port$2"
+    local response='' status=''
+    for _ in {1..60}; do
+      response=$(curl --silent --show-error --max-time 20 --write-out '\n%{http_code}' --request "$1" \
+        --header 'Host: zitadel:8080' --header "Authorization: Bearer $token" \
+        --header 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:$port$2") || true
+      status=${response##*$'\n'}
+      response=${response%$'\n'*}
+      [[ $status == 503 ]] || break
+      sleep 1
+    done
+    if [[ $status != 2* ]]; then
+      echo "error: Zitadel answered $1 $2 with $status: $response" >&2
+      return 1
+    fi
+    printf '%s\n' "$response"
   }
 
   # Without this, every first login is interrupted by an offer to set up MFA.
-  zitadel PUT /admin/v1/policies/login "$(zitadel GET /admin/v1/policies/login |
-    jq '.policy | del(.details, .isDefault) | .mfaInitSkipLifetime = "0s"')"
+  policy=$(zitadel GET /admin/v1/policies/login |
+    jq -e '.policy | del(.details, .isDefault) | .mfaInitSkipLifetime = "0s"')
+  zitadel PUT /admin/v1/policies/login "$policy"
 
   project=$(zitadel POST /management/v1/projects '{"name": "demux", "projectRoleAssertion": true}' | jq -er .id)
   zitadel POST "/management/v1/projects/$project/roles" '{"roleKey": "demux-user", "displayName": "demux user"}'
