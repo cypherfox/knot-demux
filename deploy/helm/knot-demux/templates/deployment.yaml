@@ -67,6 +67,15 @@ spec:
             {{- end }}
             - name: DEMUX_MAX_TENANTS_PER_USER
               value: {{ .Values.limits.tenantsPerUser | quote }}
+            - name: DEMUX_MAX_SINKS_PER_TENANT
+              value: {{ .Values.limits.sinksPerTenant | quote }}
+            - name: DEMUX_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.encryption.existingSecretName | default (include "knot-demux.fullname" .) }}
+                  key: {{ ternary .Values.encryption.existingSecretKey "encryption-key" (ne .Values.encryption.existingSecretName "") }}
+            - name: DEMUX_ALLOWED_RECEIVERS
+              value: {{ join " " .Values.allowedReceivers | quote }}
           ports:
             - name: http
               containerPort: 8080

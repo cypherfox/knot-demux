@@ -74,6 +74,50 @@ export type MyInvitation = {
     expires_at: string;
 };
 
+/**
+ * How events are delivered. knot-websocket works like Knot's own change event hook.
+ */
+export type SinkType = 'knot-websocket';
+
+export type Sink = {
+    id: string;
+    name: string;
+    type: SinkType;
+    url: string;
+    /**
+     * Whether a token is stored. The token itself is never returned.
+     */
+    has_token: boolean;
+};
+
+export type NewSink = {
+    name: string;
+    type: SinkType;
+    /**
+     * A wss:// URL with a public address. Operators can allow others. It is stored in a normalized form.
+     */
+    url: string;
+    /**
+     * Sent to the receiver as a bearer token. Printable ASCII.
+     */
+    token?: string;
+};
+
+/**
+ * Properties that are left out stay as they are.
+ */
+export type SinkChange = {
+    name?: string;
+    /**
+     * If a token is stored, a new URL also needs the token property, so that nobody can send a stored token elsewhere.
+     */
+    url?: string;
+    /**
+     * An empty string removes the stored token.
+     */
+    token?: string;
+};
+
 export type Error = {
     error: string;
 };
@@ -83,6 +127,8 @@ export type TenantId = string;
 export type UserId = string;
 
 export type InvitationId = string;
+
+export type SinkId = string;
 
 export type DeleteSessionData = {
     body?: never;
@@ -494,6 +540,188 @@ export type WithdrawInvitationResponses = {
 };
 
 export type WithdrawInvitationResponse = WithdrawInvitationResponses[keyof WithdrawInvitationResponses];
+
+export type ListSinksData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks';
+};
+
+export type ListSinksErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListSinksError = ListSinksErrors[keyof ListSinksErrors];
+
+export type ListSinksResponses = {
+    /**
+     * The sinks by name
+     */
+    200: Array<Sink>;
+};
+
+export type ListSinksResponse = ListSinksResponses[keyof ListSinksResponses];
+
+export type CreateSinkData = {
+    body: NewSink;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks';
+};
+
+export type CreateSinkErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+};
+
+export type CreateSinkError = CreateSinkErrors[keyof CreateSinkErrors];
+
+export type CreateSinkResponses = {
+    /**
+     * The new sink
+     */
+    201: Sink;
+};
+
+export type CreateSinkResponse = CreateSinkResponses[keyof CreateSinkResponses];
+
+export type DeleteSinkData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        sink_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks/{sink_id}';
+};
+
+export type DeleteSinkErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type DeleteSinkError = DeleteSinkErrors[keyof DeleteSinkErrors];
+
+export type DeleteSinkResponses = {
+    /**
+     * The sink is gone
+     */
+    204: void;
+};
+
+export type DeleteSinkResponse = DeleteSinkResponses[keyof DeleteSinkResponses];
+
+export type GetSinkData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        sink_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks/{sink_id}';
+};
+
+export type GetSinkErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type GetSinkError = GetSinkErrors[keyof GetSinkErrors];
+
+export type GetSinkResponses = {
+    /**
+     * The sink
+     */
+    200: Sink;
+};
+
+export type GetSinkResponse = GetSinkResponses[keyof GetSinkResponses];
+
+export type ChangeSinkData = {
+    body: SinkChange;
+    path: {
+        tenant_id: string;
+        sink_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/sinks/{sink_id}';
+};
+
+export type ChangeSinkErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ChangeSinkError = ChangeSinkErrors[keyof ChangeSinkErrors];
+
+export type ChangeSinkResponses = {
+    /**
+     * The changed sink
+     */
+    200: Sink;
+};
+
+export type ChangeSinkResponse = ChangeSinkResponses[keyof ChangeSinkResponses];
 
 export type ListMyInvitationsData = {
     body?: never;

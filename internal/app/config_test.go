@@ -13,6 +13,9 @@ func env(vars map[string]string) func(string) string {
 	return func(k string) string { return vars[k] }
 }
 
+// testKey is 32 bytes in base64.
+const testKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
 // with returns the smallest valid environment, changed by vars.
 func with(vars map[string]string) func(string) string {
 	all := map[string]string{
@@ -20,6 +23,7 @@ func with(vars map[string]string) func(string) string {
 		"DEMUX_PUBLIC_URL":     "https://demux.example.com",
 		"DEMUX_OIDC_ISSUER":    "https://idp.example.com",
 		"DEMUX_OIDC_CLIENT_ID": "demux",
+		"DEMUX_ENCRYPTION_KEY": testKey,
 	}
 	maps.Copy(all, vars)
 	return env(all)
@@ -40,6 +44,8 @@ func TestConfigDefaults(t *testing.T) {
 			Scopes:   []string{"openid", "profile", "email"},
 		},
 		MaxTenantsPerUser: 10,
+		MaxSinksPerTenant: 50,
+		EncryptionKey:     key,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want %+v", cfg, want)
@@ -55,11 +61,14 @@ func TestConfigReadsOptionalSettings(t *testing.T) {
 		"DEMUX_OIDC_REQUIRED_CLAIM":  "groups",
 		"DEMUX_OIDC_REQUIRED_VALUE":  "demux",
 		"DEMUX_MAX_TENANTS_PER_USER": "3",
+		"DEMUX_MAX_SINKS_PER_TENANT": "4",
+		"DEMUX_ALLOWED_RECEIVERS":    "receiver.internal, 10.1.0.0/16",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MaxTenantsPerUser != 3 || cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
+	if cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 ||
+		cfg.AllowedReceivers.String() != "receiver.internal 10.1.0.0/16" || cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
 		Issuer: "https://idp.example.com", ClientID: "demux", ClientSecret: "s3cret",
 		Scopes: []string{"openid", "groups"}, RequiredClaim: "groups", RequiredValue: "demux",
 	}) {
@@ -80,10 +89,15 @@ func TestConfigRejects(t *testing.T) {
 		"no client ID":          {map[string]string{"DEMUX_OIDC_CLIENT_ID": ""}, "DEMUX_OIDC_CLIENT_ID"},
 		"scopes without openid": {map[string]string{"DEMUX_OIDC_SCOPES": "profile"}, "DEMUX_OIDC_SCOPES"},
 		// Half a rule must not silently let everyone in.
-		"claim without value": {map[string]string{"DEMUX_OIDC_REQUIRED_CLAIM": "groups"}, "DEMUX_OIDC_REQUIRED_VALUE"},
-		"limit is no number":  {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "many"}, "DEMUX_MAX_TENANTS_PER_USER"},
-		"limit is negative":   {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "-1"}, "DEMUX_MAX_TENANTS_PER_USER"},
-		"value without claim": {map[string]string{"DEMUX_OIDC_REQUIRED_VALUE": "demux"}, "DEMUX_OIDC_REQUIRED_CLAIM"},
+		"claim without value":  {map[string]string{"DEMUX_OIDC_REQUIRED_CLAIM": "groups"}, "DEMUX_OIDC_REQUIRED_VALUE"},
+		"limit is no number":   {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "many"}, "DEMUX_MAX_TENANTS_PER_USER"},
+		"no encryption key":    {map[string]string{"DEMUX_ENCRYPTION_KEY": ""}, "DEMUX_ENCRYPTION_KEY"},
+		"short encryption key": {map[string]string{"DEMUX_ENCRYPTION_KEY": "c2hvcnQ="}, "DEMUX_ENCRYPTION_KEY"},
+		"key is not base64":    {map[string]string{"DEMUX_ENCRYPTION_KEY": "a secret of exactly 32 characters"}, "DEMUX_ENCRYPTION_KEY"},
+		"sink limit no number": {map[string]string{"DEMUX_MAX_SINKS_PER_TENANT": "x"}, "DEMUX_MAX_SINKS_PER_TENANT"},
+		"bad exception":        {map[string]string{"DEMUX_ALLOWED_RECEIVERS": "10.0.0.0/99"}, "DEMUX_ALLOWED_RECEIVERS"},
+		"limit is negative":    {map[string]string{"DEMUX_MAX_TENANTS_PER_USER": "-1"}, "DEMUX_MAX_TENANTS_PER_USER"},
+		"value without claim":  {map[string]string{"DEMUX_OIDC_REQUIRED_VALUE": "demux"}, "DEMUX_OIDC_REQUIRED_CLAIM"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := app.LoadConfig(with(tc.vars))
@@ -91,5 +105,12 @@ func TestConfigRejects(t *testing.T) {
 				t.Errorf("error = %v, want one naming %s", err, tc.named)
 			}
 		})
+	}
+}
+
+func TestConfigErrorsDoNotRevealTheKey(t *testing.T) {
+	_, err := app.LoadConfig(with(map[string]string{"DEMUX_ENCRYPTION_KEY": "c2hvcnQ="}))
+	if err == nil || strings.Contains(err.Error(), "c2hvcnQ") {
+		t.Errorf("error = %v", err)
 	}
 }

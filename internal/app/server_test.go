@@ -19,6 +19,8 @@ import (
 	"github.com/cypherfox/knot-demux/internal/testdb"
 )
 
+var key = []byte("0123456789abcdef0123456789abcdef")
+
 var builtFrontend = fstest.MapFS{
 	"index.html":           {Data: []byte("<title>knot-demux</title>")},
 	"assets/app-abc123.js": {Data: []byte("console.log('app')")},
@@ -27,7 +29,7 @@ var builtFrontend = fstest.MapFS{
 // start runs a whole server on a free port and returns its base URL.
 func start(t *testing.T, dbURL string, assets fstest.MapFS) string {
 	t.Helper()
-	return serve(t, app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL}, assets)
+	return serve(t, app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL, EncryptionKey: key}, assets)
 }
 
 func serve(t *testing.T, cfg app.Config, assets fstest.MapFS) string {
@@ -97,7 +99,7 @@ func TestReplicasCanMigrateAnEmptyDatabaseTogether(t *testing.T) {
 	errs := make(chan error, 4)
 	for range cap(errs) {
 		wg.Go(func() {
-			srv, err := app.New(t.Context(), app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL},
+			srv, err := app.New(t.Context(), app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL, EncryptionKey: key},
 				builtFrontend, slog.New(slog.DiscardHandler))
 			if err == nil {
 				err = srv.Close()
@@ -173,8 +175,9 @@ func TestStartFailsWithoutADatabase(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	srv, err := app.New(ctx, app.Config{
-		Addr:        "127.0.0.1:0",
-		DatabaseURL: "postgres://demux:hunter2@127.0.0.1:1/demux",
+		Addr:          "127.0.0.1:0",
+		DatabaseURL:   "postgres://demux:hunter2@127.0.0.1:1/demux",
+		EncryptionKey: key,
 	}, builtFrontend, slog.New(slog.DiscardHandler))
 	if err == nil {
 		_ = srv.Close()

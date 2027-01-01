@@ -426,8 +426,9 @@ func TestOutsidersGet404ForEverythingInATenant(t *testing.T) {
 	alice, mallory := d.logInAs("alice"), d.logInAs("mallory")
 	docs := alice.createTenant("docs")
 	inv := alice.invite(docs, "bob@example.com")
+	sink := alice.addSink(docs, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
 	mallory.createTenant("own")
-	ids := strings.NewReplacer("{tenant_id}", docs.ID, "{user_id}", alice.User.ID, "{invitation_id}", inv.ID)
+	ids := strings.NewReplacer("{tenant_id}", docs.ID, "{user_id}", alice.User.ID, "{invitation_id}", inv.ID, "{sink_id}", sink.ID)
 
 	tested := 0
 	for path, item := range doc.Paths {
@@ -447,7 +448,7 @@ func TestOutsidersGet404ForEverythingInATenant(t *testing.T) {
 			tested++
 		}
 	}
-	if tested < 8 {
+	if tested < 13 {
 		t.Errorf("only %d operations tested", tested)
 	}
 	if got := alice.members(docs); got != "alice admin" {
@@ -463,6 +464,9 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	docs := alice.createTenant("docs")
 	alice.invite(docs, "bob@example.com")
 	own := mallory.createTenant("own")
+	for p, tn := range map[*person]tenant{alice: docs, mallory: own} {
+		p.addSink(tn, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
+	}
 	mallory.invite(own, "bob@example.com")
 
 	conn, err := pgx.Connect(t.Context(), d.dbURL)
@@ -471,7 +475,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations"} {
+	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations", "sinks"} {
 		for who, want := range map[string]int64{"": 0, mallory.User.ID: 1} {
 			scope := "{}"
 			if who != "" {
@@ -502,6 +506,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	for _, query := range []string{
 		"INSERT INTO memberships (tenant_id, user_id, role) VALUES ('" + docs.ID + "', '" + mallory.User.ID + "', 'admin')",
 		"INSERT INTO invitations (tenant_id, email, expires_at) VALUES ('" + docs.ID + "', 'mallory@example.com', now())",
+		"INSERT INTO sinks (id, tenant_id, name, type, url) VALUES (gen_random_uuid(), '" + docs.ID + "', 'x', 'knot-websocket', 'wss://x/')",
 		"UPDATE memberships SET tenant_id = '" + docs.ID + "'",
 	} {
 		tx, err := conn.Begin(t.Context())
@@ -534,7 +539,7 @@ func TestEveryTenantTableHasRowLevelSecurity(t *testing.T) {
 }
 
 func TestStartFailsWithARoleThatIgnoresRowLevelSecurity(t *testing.T) {
-	srv, err := app.New(t.Context(), app.Config{Addr: "127.0.0.1:0", DatabaseURL: testdb.Superuser(t)},
+	srv, err := app.New(t.Context(), app.Config{Addr: "127.0.0.1:0", DatabaseURL: testdb.Superuser(t), EncryptionKey: key},
 		builtFrontend, slog.New(slog.DiscardHandler))
 	if err == nil {
 		_ = srv.Close()

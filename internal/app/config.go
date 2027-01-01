@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -9,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cypherfox/knot-demux/internal/receiver"
+	"github.com/cypherfox/knot-demux/internal/secret"
 )
 
 // Config holds the server's settings.
@@ -20,6 +24,14 @@ type Config struct {
 	OIDC      OIDCConfig
 	// MaxTenantsPerUser limits how many existing tenants one user has created.
 	MaxTenantsPerUser int
+	// MaxSinksPerTenant limits the sinks of one tenant.
+	MaxSinksPerTenant int
+	// EncryptionKey protects the secrets in the database. It has 32 bytes.
+	EncryptionKey []byte
+	// AllowedReceivers are the operator's exceptions from the address rules.
+	AllowedReceivers receiver.Exceptions
+	// LookupHost replaces DNS in tests.
+	LookupHost receiver.LookupFunc
 	// Now replaces the clock in tests.
 	Now func() time.Time
 }
@@ -52,17 +64,32 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		},
 	}
 	for _, name := range []string{
-		"DEMUX_DATABASE_URL", "DEMUX_PUBLIC_URL", "DEMUX_OIDC_ISSUER", "DEMUX_OIDC_CLIENT_ID",
+		"DEMUX_DATABASE_URL", "DEMUX_PUBLIC_URL", "DEMUX_OIDC_ISSUER", "DEMUX_OIDC_CLIENT_ID", "DEMUX_ENCRYPTION_KEY",
 	} {
 		if getenv(name) == "" {
 			return Config{}, fmt.Errorf("%s is required", name)
 		}
 	}
-	limit, err := strconv.Atoi(cmp.Or(getenv("DEMUX_MAX_TENANTS_PER_USER"), "10"))
-	if err != nil || limit < 0 {
-		return Config{}, errors.New("DEMUX_MAX_TENANTS_PER_USER must be a whole number, 0 or more")
+	for name, limit := range map[string]struct {
+		value    *int
+		standard string
+	}{
+		"DEMUX_MAX_TENANTS_PER_USER": {&cfg.MaxTenantsPerUser, "10"},
+		"DEMUX_MAX_SINKS_PER_TENANT": {&cfg.MaxSinksPerTenant, "50"},
+	} {
+		n, err := strconv.Atoi(cmp.Or(getenv(name), limit.standard))
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("%s must be a whole number, 0 or more", name)
+		}
+		*limit.value = n
 	}
-	cfg.MaxTenantsPerUser = limit
+	var err error
+	if cfg.EncryptionKey, err = base64.StdEncoding.DecodeString(getenv("DEMUX_ENCRYPTION_KEY")); err != nil || len(cfg.EncryptionKey) != secret.KeySize {
+		return Config{}, errors.New("DEMUX_ENCRYPTION_KEY must be 32 bytes in base64: create one with `openssl rand -base64 32`")
+	}
+	if cfg.AllowedReceivers, err = receiver.ParseExceptions(getenv("DEMUX_ALLOWED_RECEIVERS")); err != nil {
+		return Config{}, fmt.Errorf("DEMUX_ALLOWED_RECEIVERS: %w", err)
+	}
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
 		cfg.PublicURL != u.Scheme+"://"+u.Host {

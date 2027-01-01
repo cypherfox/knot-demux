@@ -21,7 +21,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{/* Not empty if the chart creates a Secret of its own. */}}
 {{- define "knot-demux.ownSecret" -}}
-{{- if or (not .Values.database.existingSecretName) (and .Values.oidc.clientSecret (not .Values.oidc.existingSecretName)) -}}
+{{- if or (not .Values.database.existingSecretName) (not .Values.encryption.existingSecretName) (and .Values.oidc.clientSecret (not .Values.oidc.existingSecretName)) -}}
 true
 {{- end -}}
 {{- end -}}

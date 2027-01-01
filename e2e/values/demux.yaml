@@ -10,3 +10,8 @@ oidc:
   scopes: openid profile email urn:zitadel:iam:org:project:roles
   requiredClaim: urn:zitadel:iam:org:project:roles
   requiredValue: demux-user
+# Protects nothing: the database lives only as long as a run.
+encryption:
+  key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+# The test receiver of later slices.
+allowedReceivers: [receiver]

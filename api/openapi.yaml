@@ -185,6 +185,83 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/sinks:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: listSinks
+      summary: List the sinks of a tenant
+      responses:
+        "200":
+          description: The sinks by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Sink" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createSink
+      summary: Add a sink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewSink" }
+      responses:
+        "201":
+          description: The new sink
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sink" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/sinks/{sink_id}:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+      - { $ref: "#/components/parameters/sink_id" }
+    get:
+      operationId: getSink
+      summary: Show a sink
+      responses:
+        "200":
+          description: The sink
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sink" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: changeSink
+      summary: Change a sink
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SinkChange" }
+      responses:
+        "200":
+          description: The changed sink
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Sink" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteSink
+      summary: Delete a sink
+      responses:
+        "204":
+          description: The sink is gone
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /invitations:
     get:
       operationId: listMyInvitations
@@ -230,6 +307,7 @@ components:
     tenant_id: { name: tenant_id, in: path, required: true, schema: { type: string, format: uuid } }
     user_id: { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
     invitation_id: { name: invitation_id, in: path, required: true, schema: { type: string, format: uuid } }
+    sink_id: { name: sink_id, in: path, required: true, schema: { type: string, format: uuid } }
   securitySchemes:
     session:
       type: apiKey
@@ -320,6 +398,50 @@ components:
         id: { type: string, format: uuid }
         tenant_name: { type: string }
         expires_at: { type: string, format: date-time }
+    SinkType:
+      type: string
+      description: How events are delivered. knot-websocket works like Knot's own change event hook.
+      enum: [knot-websocket]
+    Sink:
+      type: object
+      required: [id, name, type, url, has_token]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { $ref: "#/components/schemas/SinkType" }
+        url: { type: string }
+        has_token:
+          type: boolean
+          description: Whether a token is stored. The token itself is never returned.
+    NewSink:
+      type: object
+      required: [name, type, url]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        type: { $ref: "#/components/schemas/SinkType" }
+        url:
+          type: string
+          maxLength: 2048
+          description: >-
+            A wss:// URL with a public address. Operators can allow others. It is
+            stored in a normalized form.
+        token:
+          type: string
+          maxLength: 4096
+          description: Sent to the receiver as a bearer token. Printable ASCII.
+    SinkChange:
+      type: object
+      description: Properties that are left out stay as they are.
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        url:
+          type: string
+          maxLength: 2048
+          description: If a token is stored, a new URL also needs the token property, so that nobody can send a stored token elsewhere.
+        token:
+          type: string
+          maxLength: 4096
+          description: An empty string removes the stored token.
     Error:
       type: object
       required: [error]

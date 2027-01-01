@@ -8,8 +8,6 @@ import (
 	"net/mail"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -58,6 +56,11 @@ func (s *apiServer) asMember(ctx context.Context, id uuid.UUID, do func(q *db.Qu
 		}
 		return do(q, me, tenant)
 	})
+}
+
+// checkMember refuses callers who don't belong to the tenant.
+func (s *apiServer) checkMember(ctx context.Context, id uuid.UUID) error {
+	return s.asMember(ctx, id, func(*db.Queries, caller, db.GetTenantRow) error { return nil })
 }
 
 // changeMembers is asMember for changes that depend on who is an admin. They
@@ -117,12 +120,12 @@ func (s *apiServer) ListTenants(ctx context.Context, _ api.ListTenantsRequestObj
 
 // CreateTenant implements api.StrictServerInterface.
 func (s *apiServer) CreateTenant(ctx context.Context, r api.CreateTenantRequestObject) (api.CreateTenantResponseObject, error) {
-	name := strings.TrimSpace(r.Body.Name)
-	if n := utf8.RuneCountInString(name); n < 1 || n > 100 || strings.ContainsFunc(name, unicode.IsControl) {
-		return nil, &apiError{http.StatusBadRequest, "the name must have 1 to 100 characters, all on one line"}
+	name, err := checkName(r.Body.Name)
+	if err != nil {
+		return nil, err
 	}
 	tenant := db.GetTenantRow{ID: uuid.New(), Name: name, Role: string(api.RoleAdmin)}
-	err := s.asUser(ctx, func(q *db.Queries, me caller) error {
+	err = s.asUser(ctx, func(q *db.Queries, me caller) error {
 		// Requests of the same user take turns, so the limit holds.
 		if err := q.LockUser(ctx, me.user.ID); err != nil {
 			return err

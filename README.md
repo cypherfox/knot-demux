@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: users can log in through an OIDC identity provider, create tenants and invite others, but sinks are still missing. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others and register sinks. Demux does not connect to them yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -28,6 +28,9 @@ For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localho
 | `DEMUX_OIDC_SCOPES` | `openid profile email` by default. Add what your provider needs to send groups or roles. |
 | `DEMUX_OIDC_REQUIRED_CLAIM`, `DEMUX_OIDC_REQUIRED_VALUE` | Let in only users whose claim contains the value, such as `groups` and `demux-users`. Without them, every user of the provider can log in. |
 | `DEMUX_MAX_TENANTS_PER_USER` | How many existing tenants each user may have created, 10 by default. |
+| `DEMUX_MAX_SINKS_PER_TENANT` | How many sinks a tenant may have, 50 by default. |
+| `DEMUX_ENCRYPTION_KEY` | Required. Encrypts the tokens of sinks in the database. 32 bytes in base64, for example from `openssl rand -base64 32`. All replicas need the same key. Keep a copy: without it, stored tokens cannot be read any more. |
+| `DEMUX_ALLOWED_RECEIVERS` | Exceptions from the [address rules](#addresses-of-sinks), separated by commas or spaces. |
 | `DEMUX_ADDR` | Listen address, `:8080` by default. |
 
 Register `<public URL>/auth/callback` as redirect URI and `<public URL>/` as post-logout redirect URI at the provider. The required claim can be a string, a list or an object whose keys are the values, as Zitadel sends roles. It is checked at login, and a login lasts 8 hours.
@@ -35,6 +38,20 @@ Register `<public URL>/auth/callback` as redirect URI and `<public URL>/` as pos
 Invitations reach only users whose email address the provider has verified (`email_verified`). Demux sends no email.
 
 `/healthz` answers while the process runs. `/readyz` answers 200 only while the database is reachable.
+
+### Addresses of sinks
+
+A sink's URL must use `wss://` and its host must resolve to public addresses only. Otherwise users could make demux connect to systems in your network. `DEMUX_ALLOWED_RECEIVERS` allows exceptions, for which plain `ws://` works too:
+
+| Entry | Allows |
+|---|---|
+| `receiver.example.internal` | this host |
+| `*.hooks.svc.cluster.local` | every host below this domain |
+| `10.1.0.0/16`, `10.1.2.3` | hosts that resolve to these addresses |
+
+Names are looked up without DNS search domains, so a Kubernetes service needs its full name, such as `receiver.hooks.svc.cluster.local`, unless its host is listed.
+
+Users get the same answer for a private host as for one that does not exist.
 
 ## End-to-end tests
 

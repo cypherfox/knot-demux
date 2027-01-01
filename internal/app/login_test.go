@@ -58,6 +58,9 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 		Addr:              "127.0.0.1:0",
 		DatabaseURL:       d.dbURL,
 		MaxTenantsPerUser: 10,
+		MaxSinksPerTenant: 50,
+		EncryptionKey:     key,
+		LookupHost:        lookup,
 		PublicURL:         front.URL,
 		OIDC: app.OIDCConfig{
 			Issuer:       d.idp.URL,

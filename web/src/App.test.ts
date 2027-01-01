@@ -27,6 +27,7 @@ function haveTenants() {
   answers['GET /tenants/t-docs/invitations'] = () =>
     json(200, [{ id: 'i-1', email: 'carol@example.com', expires_at: in14Days }])
   answers['GET /tenants/t-search'] = () => json(200, search)
+  answers['GET /tenants/t-docs/sinks'] = answers['GET /tenants/t-search/sinks'] = () => json(200, [])
   answers['GET /tenants/t-search/members'] = () =>
     json(200, [{ ...members[1], role: 'admin' }, { ...members[0], role: 'member' }])
 }

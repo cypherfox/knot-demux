@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
+import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -184,6 +184,79 @@ export const withdrawInvitation = <ThrowOnError extends boolean = false>(options
         }],
     url: '/tenants/{tenant_id}/invitations/{invitation_id}',
     ...options
+});
+
+/**
+ * List the sinks of a tenant
+ */
+export const listSinks = <ThrowOnError extends boolean = false>(options: Options<ListSinksData, ThrowOnError>): RequestResult<ListSinksResponses, ListSinksErrors, ThrowOnError> => (options.client ?? client).get<ListSinksResponses, ListSinksErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks',
+    ...options
+});
+
+/**
+ * Add a sink
+ */
+export const createSink = <ThrowOnError extends boolean = false>(options: Options<CreateSinkData, ThrowOnError>): RequestResult<CreateSinkResponses, CreateSinkErrors, ThrowOnError> => (options.client ?? client).post<CreateSinkResponses, CreateSinkErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a sink
+ */
+export const deleteSink = <ThrowOnError extends boolean = false>(options: Options<DeleteSinkData, ThrowOnError>): RequestResult<DeleteSinkResponses, DeleteSinkErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSinkResponses, DeleteSinkErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks/{sink_id}',
+    ...options
+});
+
+/**
+ * Show a sink
+ */
+export const getSink = <ThrowOnError extends boolean = false>(options: Options<GetSinkData, ThrowOnError>): RequestResult<GetSinkResponses, GetSinkErrors, ThrowOnError> => (options.client ?? client).get<GetSinkResponses, GetSinkErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks/{sink_id}',
+    ...options
+});
+
+/**
+ * Change a sink
+ */
+export const changeSink = <ThrowOnError extends boolean = false>(options: Options<ChangeSinkData, ThrowOnError>): RequestResult<ChangeSinkResponses, ChangeSinkErrors, ThrowOnError> => (options.client ?? client).patch<ChangeSinkResponses, ChangeSinkErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/sinks/{sink_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
