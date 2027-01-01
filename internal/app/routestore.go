@@ -33,6 +33,18 @@ func (s *routeStore) asForwarder(ctx context.Context, do func(q *db.Queries) err
 	})
 }
 
+// write differs from asForwarder in that replicas can change the same rows at
+// once: the later one waits.
+func (s *routeStore) write(ctx context.Context, do func(q *db.Queries) error) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.queries.WithTx(tx)
+		if err := q.EnterForwarder(ctx); err != nil {
+			return err
+		}
+		return do(q)
+	})
+}
+
 // Load implements forward.Store.
 func (s *routeStore) Load(ctx context.Context) (forward.Routes, error) {
 	out := forward.Routes{Keys: map[uuid.UUID]string{}}
@@ -56,7 +68,7 @@ func (s *routeStore) Load(ctx context.Context) (forward.Routes, error) {
 			return err
 		}
 		for _, row := range subs {
-			out.Subscriptions = append(out.Subscriptions, forward.Subscription{Sink: row.SinkID, Page: row.PageID, User: row.UserID})
+			out.Subscriptions = append(out.Subscriptions, forward.Subscription{Sink: row.SinkID, Page: row.PageID, Subtree: row.Subtree, User: row.UserID})
 		}
 		keys, err := q.ListUsedKnotKeys(ctx)
 		if err != nil {
@@ -116,11 +128,7 @@ func (s *routeStore) KeepAlive(ctx context.Context, replica uuid.UUID) (bool, er
 
 // Report implements forward.Store.
 func (s *routeStore) Report(ctx context.Context, replica uuid.UUID, news []forward.Status) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.queries.WithTx(tx)
-		if err := q.EnterForwarder(ctx); err != nil {
-			return err
-		}
+	return s.write(ctx, func(q *db.Queries) error {
 		for _, n := range news {
 			if n.Connected != nil {
 				if err := q.SaveSinkConnection(ctx, db.SaveSinkConnectionParams{SinkID: n.Sink, ReplicaID: replica, Connected: *n.Connected}); err != nil {
@@ -145,4 +153,58 @@ func (s *routeStore) Report(ctx context.Context, replica uuid.UUID, news []forwa
 // Leave implements forward.Store.
 func (s *routeStore) Leave(ctx context.Context, replica uuid.UUID) error {
 	return s.queries.DeleteReplica(ctx, replica)
+}
+
+// SavePages implements forward.Store.
+func (s *routeStore) SavePages(ctx context.Context, user uuid.UUID, asked time.Time, covered []forward.Covered) error {
+	roots, pages := make([]uuid.UUID, len(covered)), make([]uuid.UUID, len(covered))
+	for i, c := range covered {
+		roots[i], pages[i] = c.Root, c.Page
+	}
+	return s.write(ctx, func(q *db.Queries) error {
+		// This also keeps other replicas from saving for the user meanwhile.
+		n, err := q.SavePageList(ctx, db.SavePageListParams{UserID: user, AskedAt: asked})
+		if err != nil || n == 0 {
+			return err
+		}
+		if err := q.SaveFollowedPages(ctx, db.SaveFollowedPagesParams{UserID: user, Roots: roots, Pages: pages, AskedAt: asked}); err != nil {
+			return err
+		}
+		return q.MarkGonePages(ctx, db.MarkGonePagesParams{UserID: user, Roots: roots, Pages: pages, AskedAt: asked})
+	})
+}
+
+// Recall implements forward.Store.
+func (s *routeStore) Recall(ctx context.Context, kind string, page uuid.UUID, at, recent time.Time) (found []forward.Follower, err error) {
+	err = s.write(ctx, func(q *db.Queries) error {
+		switch kind {
+		case "moved":
+			rows, err := q.FindMovedPage(ctx, db.FindMovedPageParams{PageID: page, Recent: recent})
+			for _, row := range rows {
+				found = append(found, forward.Follower(row))
+			}
+			return err
+		case "archived":
+			rows, err := q.ArchivePage(ctx, db.ArchivePageParams{PageID: page, At: at, Recent: recent})
+			for _, row := range rows {
+				found = append(found, forward.Follower(row))
+			}
+			return err
+		case "restored":
+			return q.RestorePage(ctx, db.RestorePageParams{PageID: page, At: at})
+		case "purged":
+			rows, err := q.PurgePage(ctx, db.PurgePageParams{PageID: page, Recent: recent})
+			for _, row := range rows {
+				found = append(found, forward.Follower(row))
+			}
+			return err
+		}
+		return nil
+	})
+	return found, err
+}
+
+// Forget implements forward.Store.
+func (s *routeStore) Forget(ctx context.Context, recent time.Time) error {
+	return s.write(ctx, func(q *db.Queries) error { return q.ForgetPages(ctx, recent) })
 }

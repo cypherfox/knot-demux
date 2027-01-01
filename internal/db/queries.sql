@@ -203,7 +203,7 @@ SELECT id, type, url, token FROM sinks;
 
 -- name: ListAllSubscriptions :many
 -- Subscriptions of former members are left out.
-SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.user_id
+SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.subtree, subscriptions.user_id
 FROM subscriptions JOIN memberships
     ON memberships.tenant_id = subscriptions.tenant_id AND memberships.user_id = subscriptions.user_id;
 
@@ -243,3 +243,60 @@ SELECT sinks.id, sinks.tenant_id, sqlc.arg(error)::text, sqlc.arg(at)::timestamp
 FROM sinks WHERE sinks.id = sqlc.arg(sink_id)::uuid
 ON CONFLICT (sink_id) DO UPDATE
 SET last_error = excluded.last_error, last_error_at = excluded.last_error_at;
+
+-- name: SavePageList :execrows
+-- Changes nothing if a later list is known.
+INSERT INTO page_lists (user_id, asked_at) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at
+WHERE page_lists.asked_at <= excluded.asked_at;
+
+-- name: SaveFollowedPages :exec
+-- A page that was archived after the list was requested stays archived.
+INSERT INTO followed_pages (user_id, root_id, page_id)
+SELECT sqlc.arg(user_id)::uuid, unnest(sqlc.arg(roots)::uuid[]), unnest(sqlc.arg(pages)::uuid[])
+ON CONFLICT (user_id, root_id, page_id) DO UPDATE SET gone_at = NULL, archived_at = NULL
+WHERE followed_pages.gone_at IS NOT NULL
+    AND (followed_pages.archived_at IS NULL OR followed_pages.archived_at < sqlc.arg(asked_at)::timestamptz);
+
+-- name: MarkGonePages :exec
+WITH listed AS (
+    SELECT unnest(sqlc.arg(roots)::uuid[]) AS root_id, unnest(sqlc.arg(pages)::uuid[]) AS page_id
+)
+UPDATE followed_pages SET gone_at = sqlc.arg(asked_at)::timestamptz
+WHERE user_id = sqlc.arg(user_id) AND gone_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM listed
+    WHERE listed.root_id = followed_pages.root_id AND listed.page_id = followed_pages.page_id
+);
+
+-- name: FindMovedPage :many
+-- Where the page is, and where it was until recently.
+SELECT user_id, root_id FROM followed_pages
+WHERE page_id = sqlc.arg(page_id) AND archived_at IS NULL
+    AND (gone_at IS NULL OR gone_at > sqlc.arg(recent)::timestamptz);
+
+-- name: ArchivePage :many
+UPDATE followed_pages
+SET archived_at = sqlc.arg(at)::timestamptz, gone_at = coalesce(gone_at, sqlc.arg(at)::timestamptz)
+WHERE page_id = sqlc.arg(page_id)
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > sqlc.arg(recent)::timestamptz)
+RETURNING user_id, root_id;
+
+-- name: RestorePage :exec
+-- Only affects users who do not see the page again. Either it is already back in
+-- the archive, which an event is about to say, or it is out of their sight.
+UPDATE followed_pages SET archived_at = NULL, gone_at = sqlc.arg(at)::timestamptz
+WHERE page_id = sqlc.arg(page_id) AND archived_at IS NOT NULL;
+
+-- name: PurgePage :many
+DELETE FROM followed_pages
+WHERE page_id = sqlc.arg(page_id)
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > sqlc.arg(recent)::timestamptz)
+RETURNING user_id, root_id;
+
+-- name: ForgetPages :exec
+-- Removes pages that left long ago and those that nobody follows any more.
+DELETE FROM followed_pages
+WHERE (archived_at IS NULL AND gone_at < sqlc.arg(recent)::timestamptz) OR NOT EXISTS (
+    SELECT 1 FROM subscriptions
+    WHERE subscriptions.user_id = followed_pages.user_id AND subscriptions.page_id = followed_pages.root_id
+);

@@ -29,6 +29,45 @@ func (q *Queries) AddMember(ctx context.Context, arg AddMemberParams) error {
 	return err
 }
 
+const archivePage = `-- name: ArchivePage :many
+UPDATE followed_pages
+SET archived_at = $1::timestamptz, gone_at = coalesce(gone_at, $1::timestamptz)
+WHERE page_id = $2
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > $3::timestamptz)
+RETURNING user_id, root_id
+`
+
+type ArchivePageParams struct {
+	At     time.Time
+	PageID uuid.UUID
+	Recent time.Time
+}
+
+type ArchivePageRow struct {
+	UserID uuid.UUID
+	RootID uuid.UUID
+}
+
+func (q *Queries) ArchivePage(ctx context.Context, arg ArchivePageParams) ([]ArchivePageRow, error) {
+	rows, err := q.db.Query(ctx, archivePage, arg.At, arg.PageID, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ArchivePageRow
+	for rows.Next() {
+		var i ArchivePageRow
+		if err := rows.Scan(&i.UserID, &i.RootID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const changeRole = `-- name: ChangeRole :exec
 UPDATE memberships SET role = $3 WHERE tenant_id = $1 AND user_id = $2
 `
@@ -326,6 +365,57 @@ func (q *Queries) EnterUser(ctx context.Context, arg EnterUserParams) error {
 	return err
 }
 
+const findMovedPage = `-- name: FindMovedPage :many
+SELECT user_id, root_id FROM followed_pages
+WHERE page_id = $1 AND archived_at IS NULL
+    AND (gone_at IS NULL OR gone_at > $2::timestamptz)
+`
+
+type FindMovedPageParams struct {
+	PageID uuid.UUID
+	Recent time.Time
+}
+
+type FindMovedPageRow struct {
+	UserID uuid.UUID
+	RootID uuid.UUID
+}
+
+// Where the page is, and where it was until recently.
+func (q *Queries) FindMovedPage(ctx context.Context, arg FindMovedPageParams) ([]FindMovedPageRow, error) {
+	rows, err := q.db.Query(ctx, findMovedPage, arg.PageID, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FindMovedPageRow
+	for rows.Next() {
+		var i FindMovedPageRow
+		if err := rows.Scan(&i.UserID, &i.RootID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forgetPages = `-- name: ForgetPages :exec
+DELETE FROM followed_pages
+WHERE (archived_at IS NULL AND gone_at < $1::timestamptz) OR NOT EXISTS (
+    SELECT 1 FROM subscriptions
+    WHERE subscriptions.user_id = followed_pages.user_id AND subscriptions.page_id = followed_pages.root_id
+)
+`
+
+// Removes pages that left long ago and those that nobody follows any more.
+func (q *Queries) ForgetPages(ctx context.Context, recent time.Time) error {
+	_, err := q.db.Exec(ctx, forgetPages, recent)
+	return err
+}
+
 const forgetSinkActivity = `-- name: ForgetSinkActivity :exec
 DELETE FROM sink_activity WHERE tenant_id = $1 AND sink_id = $2
 `
@@ -572,15 +662,16 @@ func (q *Queries) ListAllSinks(ctx context.Context) ([]ListAllSinksRow, error) {
 }
 
 const listAllSubscriptions = `-- name: ListAllSubscriptions :many
-SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.user_id
+SELECT subscriptions.sink_id, subscriptions.page_id, subscriptions.subtree, subscriptions.user_id
 FROM subscriptions JOIN memberships
     ON memberships.tenant_id = subscriptions.tenant_id AND memberships.user_id = subscriptions.user_id
 `
 
 type ListAllSubscriptionsRow struct {
-	SinkID uuid.UUID
-	PageID uuid.UUID
-	UserID uuid.UUID
+	SinkID  uuid.UUID
+	PageID  uuid.UUID
+	Subtree bool
+	UserID  uuid.UUID
 }
 
 // Subscriptions of former members are left out.
@@ -593,7 +684,12 @@ func (q *Queries) ListAllSubscriptions(ctx context.Context) ([]ListAllSubscripti
 	var items []ListAllSubscriptionsRow
 	for rows.Next() {
 		var i ListAllSubscriptionsRow
-		if err := rows.Scan(&i.SinkID, &i.PageID, &i.UserID); err != nil {
+		if err := rows.Scan(
+			&i.SinkID,
+			&i.PageID,
+			&i.Subtree,
+			&i.UserID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -925,6 +1021,71 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const markGonePages = `-- name: MarkGonePages :exec
+WITH listed AS (
+    SELECT unnest($1::uuid[]) AS root_id, unnest($2::uuid[]) AS page_id
+)
+UPDATE followed_pages SET gone_at = $3::timestamptz
+WHERE user_id = $4 AND gone_at IS NULL AND NOT EXISTS (
+    SELECT 1 FROM listed
+    WHERE listed.root_id = followed_pages.root_id AND listed.page_id = followed_pages.page_id
+)
+`
+
+type MarkGonePagesParams struct {
+	Roots   []uuid.UUID
+	Pages   []uuid.UUID
+	AskedAt time.Time
+	UserID  uuid.UUID
+}
+
+func (q *Queries) MarkGonePages(ctx context.Context, arg MarkGonePagesParams) error {
+	_, err := q.db.Exec(ctx, markGonePages,
+		arg.Roots,
+		arg.Pages,
+		arg.AskedAt,
+		arg.UserID,
+	)
+	return err
+}
+
+const purgePage = `-- name: PurgePage :many
+DELETE FROM followed_pages
+WHERE page_id = $1
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > $2::timestamptz)
+RETURNING user_id, root_id
+`
+
+type PurgePageParams struct {
+	PageID uuid.UUID
+	Recent time.Time
+}
+
+type PurgePageRow struct {
+	UserID uuid.UUID
+	RootID uuid.UUID
+}
+
+func (q *Queries) PurgePage(ctx context.Context, arg PurgePageParams) ([]PurgePageRow, error) {
+	rows, err := q.db.Query(ctx, purgePage, arg.PageID, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PurgePageRow
+	for rows.Next() {
+		var i PurgePageRow
+		if err := rows.Scan(&i.UserID, &i.RootID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const recordTenantCreation = `-- name: RecordTenantCreation :exec
 INSERT INTO tenant_creations (tenant_id, user_id) VALUES ($1, $2)
 `
@@ -950,6 +1111,49 @@ type RemoveMemberParams struct {
 
 func (q *Queries) RemoveMember(ctx context.Context, arg RemoveMemberParams) error {
 	_, err := q.db.Exec(ctx, removeMember, arg.TenantID, arg.UserID)
+	return err
+}
+
+const restorePage = `-- name: RestorePage :exec
+UPDATE followed_pages SET archived_at = NULL, gone_at = $1::timestamptz
+WHERE page_id = $2 AND archived_at IS NOT NULL
+`
+
+type RestorePageParams struct {
+	At     time.Time
+	PageID uuid.UUID
+}
+
+// Only affects users who do not see the page again. Either it is already back in
+// the archive, which an event is about to say, or it is out of their sight.
+func (q *Queries) RestorePage(ctx context.Context, arg RestorePageParams) error {
+	_, err := q.db.Exec(ctx, restorePage, arg.At, arg.PageID)
+	return err
+}
+
+const saveFollowedPages = `-- name: SaveFollowedPages :exec
+INSERT INTO followed_pages (user_id, root_id, page_id)
+SELECT $1::uuid, unnest($2::uuid[]), unnest($3::uuid[])
+ON CONFLICT (user_id, root_id, page_id) DO UPDATE SET gone_at = NULL, archived_at = NULL
+WHERE followed_pages.gone_at IS NOT NULL
+    AND (followed_pages.archived_at IS NULL OR followed_pages.archived_at < $4::timestamptz)
+`
+
+type SaveFollowedPagesParams struct {
+	UserID  uuid.UUID
+	Roots   []uuid.UUID
+	Pages   []uuid.UUID
+	AskedAt time.Time
+}
+
+// A page that was archived after the list was requested stays archived.
+func (q *Queries) SaveFollowedPages(ctx context.Context, arg SaveFollowedPagesParams) error {
+	_, err := q.db.Exec(ctx, saveFollowedPages,
+		arg.UserID,
+		arg.Roots,
+		arg.Pages,
+		arg.AskedAt,
+	)
 	return err
 }
 
@@ -992,6 +1196,26 @@ type SaveKnotKeyParams struct {
 func (q *Queries) SaveKnotKey(ctx context.Context, arg SaveKnotKeyParams) error {
 	_, err := q.db.Exec(ctx, saveKnotKey, arg.UserID, arg.Key, arg.ExpiresOn)
 	return err
+}
+
+const savePageList = `-- name: SavePageList :execrows
+INSERT INTO page_lists (user_id, asked_at) VALUES ($1, $2)
+ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at
+WHERE page_lists.asked_at <= excluded.asked_at
+`
+
+type SavePageListParams struct {
+	UserID  uuid.UUID
+	AskedAt time.Time
+}
+
+// Changes nothing if a later list is known.
+func (q *Queries) SavePageList(ctx context.Context, arg SavePageListParams) (int64, error) {
+	result, err := q.db.Exec(ctx, savePageList, arg.UserID, arg.AskedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveSinkConnection = `-- name: SaveSinkConnection :exec

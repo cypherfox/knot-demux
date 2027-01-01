@@ -19,26 +19,68 @@ const (
 	// trustFor is how long the last list of pages counts while Knot is down.
 	trustFor    = time.Hour
 	refreshJobs = 8
+	// justLeft is how long a page still counts where it was before, until the
+	// event arrives that says why it left.
+	justLeft = time.Minute
+	// maxDepth only guards against a loop in Knot's list.
+	maxDepth = 1000
 )
 
 // access is what one member can see in Knot.
 type access struct {
-	key string
+	user uuid.UUID
+	key  string
 
 	refreshing sync.Mutex // one request at a time
 
-	mu      sync.Mutex
-	pages   map[uuid.UUID]struct{}
-	asked   time.Time // when the last request began
-	failed  bool      // whether it got no answer
-	trusted time.Time // when the last answered request began
+	mu       sync.Mutex
+	parents  map[uuid.UUID]uuid.UUID // of each visible page, uuid.Nil at the top
+	asked    time.Time               // when the last request began
+	failed   bool                    // whether it got no answer
+	rejected bool                    // whether Knot did not accept the key
+	trusted  time.Time               // when the last answered request began
 }
 
-func (a *access) sees(page uuid.UUID, now time.Time) bool {
+// works tells whether the member's access to Knot still counts.
+func (a *access) works(now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	_, ok := a.pages[page]
-	return ok && now.Sub(a.trusted) < trustFor
+	return !a.rejected && now.Sub(a.trusted) < trustFor
+}
+
+// path returns a page and the pages above it, as far as the member sees them.
+// It is empty if the member does not see the page.
+func (a *access) path(page uuid.UUID, now time.Time) []uuid.UUID {
+	if !a.works(now) {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return path(a.parents, page)
+}
+
+func path(parents map[uuid.UUID]uuid.UUID, page uuid.UUID) (path []uuid.UUID) {
+	for len(path) < maxDepth {
+		parent, ok := parents[page]
+		if !ok {
+			break
+		}
+		path = append(path, page)
+		page = parent
+	}
+	return path
+}
+
+// covering returns the subscriptions that cover the first page of a path.
+func covering(byPage map[uuid.UUID][]Subscription, path []uuid.UUID) (found []Subscription) {
+	for i, page := range path {
+		for _, s := range byPage[page] {
+			if i == 0 || s.Subtree {
+				found = append(found, s)
+			}
+		}
+	}
+	return found
 }
 
 func (a *access) due(now time.Time) bool {
@@ -91,15 +133,43 @@ func (f *Forwarder) refreshOne(ctx context.Context, a *access, since time.Time) 
 	if err != nil && !rejected {
 		f.Log.Warn("cannot read the visible pages from Knot", "error", err)
 	}
-	pages := make(map[uuid.UUID]struct{}, len(list))
+	parents := make(map[uuid.UUID]uuid.UUID, len(list))
 	for _, p := range list {
-		pages[p.ID] = struct{}{}
+		parents[p.ID] = uuid.Nil
+		if p.ParentID != nil {
+			parents[p.ID] = *p.ParentID
+		}
+	}
+	if err == nil {
+		// Before events use the list, so that none finds pages that are not
+		// saved yet.
+		f.savePages(ctx, a.user, began, parents)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.asked, a.failed = began, err != nil && !rejected
 	if !a.failed {
-		a.pages, a.trusted = pages, began
+		a.parents, a.trusted, a.rejected = parents, began, rejected
+	}
+}
+
+// savePages keeps which of the visible pages are covered by followed ones.
+func (f *Forwarder) savePages(ctx context.Context, user uuid.UUID, asked time.Time, parents map[uuid.UUID]uuid.UUID) {
+	byPage := f.routes.Load().byUser[user]
+	var covered []Covered
+	for page := range parents {
+		roots := map[uuid.UUID]bool{}
+		for _, s := range covering(byPage, path(parents, page)) {
+			if !roots[s.Page] {
+				roots[s.Page] = true
+				covered = append(covered, Covered{s.Page, page})
+			}
+		}
+	}
+	limited, cancel := context.WithTimeout(ctx, storeLimit)
+	defer cancel()
+	if err := f.Store.SavePages(limited, user, asked, covered); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		f.Log.Warn("cannot save which pages are followed", "error", err)
 	}
 }
 
@@ -107,6 +177,7 @@ func (f *Forwarder) refreshOne(ctx context.Context, a *access, since time.Time) 
 func (f *Forwarder) keepAccess(ctx context.Context) {
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
+	tidied := f.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -121,5 +192,11 @@ func (f *Forwarder) keepAccess(ctx context.Context) {
 			}
 		}
 		f.refresh(ctx, stale, now)
+		if now.Sub(tidied) >= refreshEvery {
+			tidied = now
+			if err := f.Store.Forget(ctx, now.Add(-justLeft)); err != nil && ctx.Err() == nil {
+				f.Log.Warn("cannot remove pages that are not followed any more", "error", err)
+			}
+		}
 	}
 }

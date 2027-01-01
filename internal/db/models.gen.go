@@ -11,6 +11,14 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type FollowedPage struct {
+	UserID     uuid.UUID
+	RootID     uuid.UUID
+	PageID     uuid.UUID
+	GoneAt     pgtype.Timestamptz
+	ArchivedAt pgtype.Timestamptz
+}
+
 type Invitation struct {
 	ID        uuid.UUID
 	TenantID  uuid.UUID
@@ -28,6 +36,11 @@ type Membership struct {
 	TenantID uuid.UUID
 	UserID   uuid.UUID
 	Role     string
+}
+
+type PageList struct {
+	UserID  uuid.UUID
+	AskedAt time.Time
 }
 
 type Replica struct {
