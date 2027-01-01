@@ -10,11 +10,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cypherfox/knot-demux/internal/db"
 )
 
 const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
-func routes(pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http.Handler {
+func routes(cfg Config, pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http.Handler {
+	queries := db.New(pool)
+	login := newLogin(cfg, queries, log)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))
@@ -29,7 +33,9 @@ func routes(pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http.Handler {
 		}
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.Handle("/api/", http.NotFoundHandler())
+	mux.HandleFunc("GET /auth/login", login.start)
+	mux.HandleFunc("GET /auth/callback", login.finish)
+	mux.Handle("/api/", (&apiServer{login, queries, log}).handler())
 	mux.Handle("/", frontend(assets))
 	return securityHeaders(mux)
 }

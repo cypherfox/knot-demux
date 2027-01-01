@@ -5,7 +5,7 @@ KIND_KUBECONFIG := $(CURDIR)/.e2e/kubeconfig
 
 export E2E_CONTEXT E2E_REGISTRY E2E_KEEP
 
-.PHONY: help web build test test-go test-web test-e2e-script lint e2e e2e-local e2e-cluster e2e-cluster-delete
+.PHONY: help generate web build test test-go test-web test-e2e-script lint e2e e2e-local e2e-cluster e2e-cluster-delete
 
 help: ## Show the available targets
 	@grep -E '^[a-z0-9-]+:.*##' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 22
@@ -13,6 +13,10 @@ help: ## Show the available targets
 web/node_modules: web/package.json web/package-lock.json
 	cd web && npm ci --no-fund --no-audit
 	@touch $@
+
+generate: web/node_modules ## Regenerate code from the API spec and the SQL queries
+	go generate ./...
+	cd web && npm run generate
 
 web: web/node_modules ## Build the frontend into web/dist
 	cd web && npm run build

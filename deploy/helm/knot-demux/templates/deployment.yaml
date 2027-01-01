@@ -10,7 +10,7 @@ spec:
   template:
     metadata:
       labels: {{- include "knot-demux.labels" . | nindent 8 }}
-      {{- if not .Values.database.existingSecretName }}
+      {{- if include "knot-demux.ownSecret" . }}
       annotations:
         checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
       {{- end }}
@@ -44,6 +44,27 @@ spec:
                   name: {{ include "knot-demux.fullname" . }}
                   key: database-url
                   {{- end }}
+            - name: DEMUX_PUBLIC_URL
+              value: {{ required "set publicUrl" .Values.publicUrl | quote }}
+            {{- with .Values.oidc }}
+            - name: DEMUX_OIDC_ISSUER
+              value: {{ required "set oidc.issuer" .issuer | quote }}
+            - name: DEMUX_OIDC_CLIENT_ID
+              value: {{ required "set oidc.clientId" .clientId | quote }}
+            {{- if or .clientSecret .existingSecretName }}
+            - name: DEMUX_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecretName | default (include "knot-demux.fullname" $) }}
+                  key: {{ ternary .existingSecretKey "oidc-client-secret" (ne .existingSecretName "") }}
+            {{- end }}
+            - name: DEMUX_OIDC_SCOPES
+              value: {{ .scopes | quote }}
+            - name: DEMUX_OIDC_REQUIRED_CLAIM
+              value: {{ .requiredClaim | quote }}
+            - name: DEMUX_OIDC_REQUIRED_VALUE
+              value: {{ .requiredValue | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080

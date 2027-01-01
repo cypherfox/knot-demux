@@ -27,9 +27,13 @@ var builtFrontend = fstest.MapFS{
 // start runs a whole server on a free port and returns its base URL.
 func start(t *testing.T, dbURL string, assets fstest.MapFS) string {
 	t.Helper()
+	return serve(t, app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL}, assets)
+}
+
+func serve(t *testing.T, cfg app.Config, assets fstest.MapFS) string {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	srv, err := app.New(ctx, app.Config{Addr: "127.0.0.1:0", DatabaseURL: dbURL}, assets,
-		slog.New(slog.DiscardHandler))
+	srv, err := app.New(ctx, cfg, assets, slog.New(slog.DiscardHandler))
 	if err != nil {
 		cancel()
 		t.Fatalf("start server: %v", err)
@@ -224,9 +228,6 @@ func TestFrontend(t *testing.T) {
 		if res.StatusCode != http.StatusMethodNotAllowed {
 			t.Errorf("POST / = %d, want 405", res.StatusCode)
 		}
-	})
-	t.Run("unknown API path", func(t *testing.T) {
-		wantStatus(t, base+"/api/nope", http.StatusNotFound)
 	})
 }
 

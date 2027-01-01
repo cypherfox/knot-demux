@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: the server starts, migrates its database and serves a start page. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, but there is nothing to manage yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -11,22 +11,31 @@ You need Go, Node.js 24, Docker and make. `make help` lists all targets.
 ```sh
 make -j test   # server, frontend and harness script tests
 make build     # bin/knot-demux with the frontend inside
+make generate  # after changing api/openapi.yaml, a migration or internal/db/queries.sql
 ```
 
-For work on the frontend, start the server and run `npm run dev` in `web/`.
+For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localhost:5173` and run `npm run dev` in `web/`. You need an OIDC client at an identity provider of your choice.
 
 ### Settings
 
 | Variable | Meaning |
 |---|---|
 | `DEMUX_DATABASE_URL` | Required. Postgres URL. The role must own the database and must not be a superuser. |
+| `DEMUX_PUBLIC_URL` | Required. The address browsers use, such as `https://demux.example.com`. Use `https` except for development, as cookies are protected only then. |
+| `DEMUX_OIDC_ISSUER` | Required. Issuer URL of the identity provider. |
+| `DEMUX_OIDC_CLIENT_ID` | Required. |
+| `DEMUX_OIDC_CLIENT_SECRET` | Leave empty for a public client. |
+| `DEMUX_OIDC_SCOPES` | `openid profile email` by default. Add what your provider needs to send groups or roles. |
+| `DEMUX_OIDC_REQUIRED_CLAIM`, `DEMUX_OIDC_REQUIRED_VALUE` | Let in only users whose claim contains the value, such as `groups` and `demux-users`. Without them, every user of the provider can log in. |
 | `DEMUX_ADDR` | Listen address, `:8080` by default. |
+
+Register `<public URL>/auth/callback` as redirect URI and `<public URL>/` as post-logout redirect URI at the provider. The required claim can be a string, a list or an object whose keys are the values, as Zitadel sends roles. It is checked at login, and a login lasts 8 hours.
 
 `/healthz` answers while the process runs. `/readyz` answers 200 only while the database is reachable.
 
 ## End-to-end tests
 
-The harness installs Postgres, Zitadel, Knot and demux into a new namespace, runs the browser tests in a pod there, and removes the namespace, whether or not the tests pass. It also needs kubectl, Helm and, for a local cluster, kind.
+The harness installs Postgres, Zitadel, Knot and demux into a new namespace, runs the browser tests in a pod there, and removes the namespace, whether or not the tests pass. It also needs kubectl, Helm, curl, jq and, for a local cluster, kind.
 
 ```sh
 make e2e-local                       # creates and reuses a local kind cluster

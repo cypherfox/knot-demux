@@ -142,6 +142,76 @@ install_zitadel() {
     --values e2e/values/zitadel.yaml --wait --timeout 4m
 }
 
+# Registers demux in Zitadel and creates two users, of whom only alice has the
+# role that demux requires. The client's ID and secret go to a values file.
+provision_zitadel() {
+  local token forward port policy project user id
+  token=$(k get secret iam-admin-pat -o jsonpath='{.data.pat}' | base64 -d)
+  # Not through k: $! would be the shell around kubectl, and killing that would
+  # leave kubectl running.
+  kubectl --context "$E2E_CONTEXT" --namespace "$ns" port-forward service/zitadel :8080 >"$logs/port-forward.log" &
+  forward=$!
+  # shellcheck disable=SC2064 # the process is known now
+  trap "kill $forward" EXIT
+  for _ in {1..100}; do
+    port=$(sed -n 's/^Forwarding from 127.0.0.1:\([0-9]*\) .*/\1/p' "$logs/port-forward.log")
+    [[ -z $port ]] || break
+    sleep 0.1
+  done
+  [[ -n $port ]] || { echo "error: cannot reach Zitadel" >&2; return 1; }
+
+  # zitadel <method> <path> [body]. Zitadel finds its instance by host name.
+  # It reports ready before its REST gateway has reached its own gRPC server.
+  # Until then the gateway answers 503 without having done anything.
+  zitadel() {
+    local response='' status=''
+    for _ in {1..60}; do
+      response=$(curl --silent --show-error --max-time 20 --write-out '\n%{http_code}' --request "$1" \
+        --header 'Host: zitadel:8080' --header "Authorization: Bearer $token" \
+        --header 'Content-Type: application/json' ${3:+--data "$3"} "http://127.0.0.1:$port$2") || true
+      status=${response##*$'\n'}
+      response=${response%$'\n'*}
+      [[ $status == 503 ]] || break
+      sleep 1
+    done
+    if [[ $status != 2* ]]; then
+      echo "error: Zitadel answered $1 $2 with $status: $response" >&2
+      return 1
+    fi
+    printf '%s\n' "$response"
+  }
+
+  # Without this, every first login is interrupted by an offer to set up MFA.
+  policy=$(zitadel GET /admin/v1/policies/login |
+    jq -e '.policy | del(.details, .isDefault) | .mfaInitSkipLifetime = "0s"')
+  zitadel PUT /admin/v1/policies/login "$policy"
+
+  project=$(zitadel POST /management/v1/projects '{"name": "demux", "projectRoleAssertion": true}' | jq -er .id)
+  zitadel POST "/management/v1/projects/$project/roles" '{"roleKey": "demux-user", "displayName": "demux user"}'
+  # devMode allows plain http.
+  zitadel POST "/management/v1/projects/$project/apps/oidc" '{
+    "name": "demux",
+    "appType": "OIDC_APP_TYPE_WEB",
+    "authMethodType": "OIDC_AUTH_METHOD_TYPE_BASIC",
+    "grantTypes": ["OIDC_GRANT_TYPE_AUTHORIZATION_CODE"],
+    "responseTypes": ["OIDC_RESPONSE_TYPE_CODE"],
+    "redirectUris": ["http://demux/auth/callback"],
+    "postLogoutRedirectUris": ["http://demux/"],
+    "devMode": true
+  }' | jq -e '{oidc: {clientId: (.clientId // error), clientSecret: (.clientSecret // error)}}' >"$logs/demux-client.json"
+
+  for user in alice bob; do
+    id=$(zitadel POST /v2/users/human "$(jq -n --arg name "$user" '{
+      username: $name,
+      profile: {givenName: ($name[:1] | ascii_upcase + $name[1:]), familyName: "Example"},
+      email: {email: ($name + "@example.com"), isVerified: true},
+      password: {password: "Password1!", changeRequired: false}
+    }')" | jq -er .userId)
+    [[ $user != alice ]] || zitadel POST "/management/v1/users/$id/grants" \
+      "{\"projectId\": \"$project\", \"roleKeys\": [\"demux-user\"]}"
+  done
+}
+
 install_knot() {
   h install knot oci://ghcr.io/opendefensecloud/charts/knot --version "$KNOT_CHART_VERSION" \
     --values e2e/values/knot.yaml --wait --timeout 5m
@@ -150,7 +220,7 @@ install_knot() {
 install_demux() {
   local ref
   ref=$(<"$logs/knot-demux.ref")
-  h install demux deploy/helm/knot-demux --values e2e/values/demux.yaml \
+  h install demux deploy/helm/knot-demux --values e2e/values/demux.yaml --values "$logs/demux-client.json" \
     --set "image.repository=${ref%:*}" --set-string "image.tag=${ref##*:}" \
     --wait --timeout 3m
 }
@@ -208,13 +278,17 @@ step image-tests publish knot-demux-e2e e2e &
 tests_image=$!
 step postgres install_postgres
 
-step zitadel install_zitadel &
+# Demux needs the client that is registered in Zitadel.
+{
+  step zitadel install_zitadel
+  step zitadel-setup provision_zitadel
+} &
 zitadel=$!
 step knot install_knot &
 knot=$!
-wait_all "$demux_image"
+wait_all "$demux_image" "$zitadel"
 step demux install_demux &
-wait_all "$tests_image" "$zitadel" "$knot" $!
+wait_all "$tests_image" "$knot" $!
 
 say "running the browser tests"
 run_tests

@@ -3,3 +3,10 @@ replicaCount: 2
 fullnameOverride: demux
 database:
   url: postgres://demux:demux@postgres:5432/demux?sslmode=disable
+publicUrl: http://demux
+# The client ID and secret come from e2e/run.sh, which registers demux.
+oidc:
+  issuer: http://zitadel:8080
+  scopes: openid profile email urn:zitadel:iam:org:project:roles
+  requiredClaim: urn:zitadel:iam:org:project:roles
+  requiredValue: demux-user

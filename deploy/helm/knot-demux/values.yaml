@@ -18,6 +18,25 @@ database:
   existingSecretName: ""
   existingSecretKey: url
 
+# The address browsers use, such as https://demux.example.com. Register
+# <publicUrl>/auth/callback as redirect URI at the identity provider, and
+# <publicUrl>/ as post-logout redirect URI.
+publicUrl: ""
+
+oidc:
+  issuer: ""
+  clientId: ""
+  # Set clientSecret, or name an existing Secret that holds it. Leave both empty
+  # for a public client.
+  clientSecret: ""
+  existingSecretName: ""
+  existingSecretKey: client-secret
+  scopes: openid profile email
+  # Let in only users whose claim of this name contains the value, for example
+  # groups and demux-users. Leave both empty to let in every user.
+  requiredClaim: ""
+  requiredValue: ""
+
 service:
   type: ClusterIP
   port: 80
