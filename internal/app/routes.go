@@ -35,7 +35,9 @@ func routes(cfg Config, pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http
 	})
 	mux.HandleFunc("GET /auth/login", login.start)
 	mux.HandleFunc("GET /auth/callback", login.finish)
-	mux.Handle("/api/", (&apiServer{login, queries, log}).handler())
+	mux.Handle("/api/", (&apiServer{
+		login: login, queries: queries, pool: pool, log: log, maxTenants: cfg.MaxTenantsPerUser,
+	}).handler())
 	mux.Handle("/", frontend(assets))
 	return securityHeaders(mux)
 }

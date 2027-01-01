@@ -24,7 +24,7 @@ var counter atomic.Int64
 
 // server starts one container per test binary. Testcontainers' reaper removes
 // it when the test process ends. TEST_DATABASE_URL uses an existing server
-// instead; its user must be allowed to create databases.
+// instead; its user must be allowed to create databases and roles.
 var server = sync.OnceValues(func() (string, error) {
 	if u := os.Getenv("TEST_DATABASE_URL"); u != "" {
 		return u, nil
@@ -43,24 +43,57 @@ var server = sync.OnceValues(func() (string, error) {
 	return c.ConnectionString(ctx, "sslmode=disable")
 })
 
-// New creates an empty database and returns its URL. Drop removes it at once,
-// even while it is in use; it also runs when the test ends.
+// New creates an empty database and returns its URL. The URL's role owns the
+// database but, as in production, is no superuser: row-level security does not
+// apply to those. Drop removes the database at once, even while it is in use;
+// it also runs when the test ends.
 func New(t *testing.T) (dbURL string, drop func()) {
+	t.Helper()
+	admin, name := create(t)
+	drop = func() {
+		exec(t, admin, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+		exec(t, admin, "DROP ROLE IF EXISTS "+name)
+	}
+	t.Cleanup(drop)
+	return locate(t, admin, name, url.UserPassword(name, "test")), drop
+}
+
+// Superuser creates an empty database and returns its URL for a superuser.
+func Superuser(t *testing.T) (dbURL string) {
+	t.Helper()
+	admin, name := create(t)
+	t.Cleanup(func() {
+		exec(t, admin, "DROP DATABASE "+name+" WITH (FORCE)")
+		exec(t, admin, "DROP ROLE "+name)
+	})
+	return locate(t, admin, name, nil)
+}
+
+// create makes a database and a role of the same name that owns it.
+func create(t *testing.T) (admin, name string) {
 	t.Helper()
 	admin, err := server()
 	if err != nil {
 		t.Fatalf("start postgres: %v", err)
 	}
-	name := fmt.Sprintf("test_%d_%d", os.Getpid(), counter.Add(1))
-	exec(t, admin, "CREATE DATABASE "+name)
+	name = fmt.Sprintf("test_%d_%d", os.Getpid(), counter.Add(1))
+	exec(t, admin, "CREATE ROLE "+name+" LOGIN PASSWORD 'test'")
+	exec(t, admin, "CREATE DATABASE "+name+" OWNER "+name)
+	return admin, name
+}
+
+// locate points the admin URL to another database and, if given, role.
+func locate(t *testing.T, admin, name string, role *url.Userinfo) string {
+	t.Helper()
 	u, err := url.Parse(admin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
-	drop = func() { exec(t, admin, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)") }
-	t.Cleanup(drop)
-	return u.String(), drop
+	if role != nil {
+		u.User = role
+	}
+	return u.String()
 }
 
 func exec(t *testing.T, dbURL, sql string) {

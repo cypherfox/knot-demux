@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,6 +18,8 @@ type Config struct {
 	// PublicURL is the address browsers use, without a trailing slash.
 	PublicURL string
 	OIDC      OIDCConfig
+	// MaxTenantsPerUser limits how many existing tenants one user has created.
+	MaxTenantsPerUser int
 	// Now replaces the clock in tests.
 	Now func() time.Time
 }
@@ -55,6 +58,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("%s is required", name)
 		}
 	}
+	limit, err := strconv.Atoi(cmp.Or(getenv("DEMUX_MAX_TENANTS_PER_USER"), "10"))
+	if err != nil || limit < 0 {
+		return Config{}, errors.New("DEMUX_MAX_TENANTS_PER_USER must be a whole number, 0 or more")
+	}
+	cfg.MaxTenantsPerUser = limit
 	u, err := url.Parse(cfg.PublicURL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" ||
 		cfg.PublicURL != u.Scheme+"://"+u.Host {

@@ -13,6 +13,7 @@ export type Session = {
 };
 
 export type User = {
+    id: string;
     /**
      * The name to show. Never empty.
      */
@@ -21,6 +22,10 @@ export type User = {
      * Empty if the identity provider does not share it.
      */
     email: string;
+    /**
+     * Only a verified address receives invitations.
+     */
+    email_verified: boolean;
 };
 
 export type LoggedOut = {
@@ -30,9 +35,54 @@ export type LoggedOut = {
     redirect_url: string;
 };
 
+export type Role = 'admin' | 'member';
+
+export type Tenant = {
+    id: string;
+    name: string;
+    role: Role;
+};
+
+export type NewTenant = {
+    name: string;
+};
+
+export type Member = {
+    user_id: string;
+    name: string;
+    email: string;
+    role: Role;
+};
+
+export type MemberChange = {
+    role: Role;
+};
+
+export type NewInvitation = {
+    email: string;
+};
+
+export type TenantInvitation = {
+    id: string;
+    email: string;
+    expires_at: string;
+};
+
+export type MyInvitation = {
+    id: string;
+    tenant_name: string;
+    expires_at: string;
+};
+
 export type Error = {
     error: string;
 };
+
+export type TenantId = string;
+
+export type UserId = string;
+
+export type InvitationId = string;
 
 export type DeleteSessionData = {
     body?: never;
@@ -87,3 +137,455 @@ export type GetSessionResponses = {
 };
 
 export type GetSessionResponse = GetSessionResponses[keyof GetSessionResponses];
+
+export type ListTenantsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/tenants';
+};
+
+export type ListTenantsErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+};
+
+export type ListTenantsError = ListTenantsErrors[keyof ListTenantsErrors];
+
+export type ListTenantsResponses = {
+    /**
+     * Your tenants by name
+     */
+    200: Array<Tenant>;
+};
+
+export type ListTenantsResponse = ListTenantsResponses[keyof ListTenantsResponses];
+
+export type CreateTenantData = {
+    body: NewTenant;
+    path?: never;
+    query?: never;
+    url: '/tenants';
+};
+
+export type CreateTenantErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+};
+
+export type CreateTenantError = CreateTenantErrors[keyof CreateTenantErrors];
+
+export type CreateTenantResponses = {
+    /**
+     * The new tenant
+     */
+    201: Tenant;
+};
+
+export type CreateTenantResponse = CreateTenantResponses[keyof CreateTenantResponses];
+
+export type DeleteTenantData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}';
+};
+
+export type DeleteTenantErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type DeleteTenantError = DeleteTenantErrors[keyof DeleteTenantErrors];
+
+export type DeleteTenantResponses = {
+    /**
+     * The tenant is gone
+     */
+    204: void;
+};
+
+export type DeleteTenantResponse = DeleteTenantResponses[keyof DeleteTenantResponses];
+
+export type GetTenantData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}';
+};
+
+export type GetTenantErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type GetTenantError = GetTenantErrors[keyof GetTenantErrors];
+
+export type GetTenantResponses = {
+    /**
+     * The tenant
+     */
+    200: Tenant;
+};
+
+export type GetTenantResponse = GetTenantResponses[keyof GetTenantResponses];
+
+export type ListMembersData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/members';
+};
+
+export type ListMembersErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListMembersError = ListMembersErrors[keyof ListMembersErrors];
+
+export type ListMembersResponses = {
+    /**
+     * The members by name
+     */
+    200: Array<Member>;
+};
+
+export type ListMembersResponse = ListMembersResponses[keyof ListMembersResponses];
+
+export type RemoveMemberData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        user_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/members/{user_id}';
+};
+
+export type RemoveMemberErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+};
+
+export type RemoveMemberError = RemoveMemberErrors[keyof RemoveMemberErrors];
+
+export type RemoveMemberResponses = {
+    /**
+     * The member is gone
+     */
+    204: void;
+};
+
+export type RemoveMemberResponse = RemoveMemberResponses[keyof RemoveMemberResponses];
+
+export type ChangeMemberData = {
+    body: MemberChange;
+    path: {
+        tenant_id: string;
+        user_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/members/{user_id}';
+};
+
+export type ChangeMemberErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+};
+
+export type ChangeMemberError = ChangeMemberErrors[keyof ChangeMemberErrors];
+
+export type ChangeMemberResponses = {
+    /**
+     * The changed member
+     */
+    200: Member;
+};
+
+export type ChangeMemberResponse = ChangeMemberResponses[keyof ChangeMemberResponses];
+
+export type ListTenantInvitationsData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/invitations';
+};
+
+export type ListTenantInvitationsErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListTenantInvitationsError = ListTenantInvitationsErrors[keyof ListTenantInvitationsErrors];
+
+export type ListTenantInvitationsResponses = {
+    /**
+     * The invitations by email address
+     */
+    200: Array<TenantInvitation>;
+};
+
+export type ListTenantInvitationsResponse = ListTenantInvitationsResponses[keyof ListTenantInvitationsResponses];
+
+export type CreateInvitationData = {
+    body: NewInvitation;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/invitations';
+};
+
+export type CreateInvitationErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+    /**
+     * The request was refused
+     */
+    409: Error;
+};
+
+export type CreateInvitationError = CreateInvitationErrors[keyof CreateInvitationErrors];
+
+export type CreateInvitationResponses = {
+    /**
+     * The invitation. An open one for the same address is renewed.
+     */
+    201: TenantInvitation;
+};
+
+export type CreateInvitationResponse = CreateInvitationResponses[keyof CreateInvitationResponses];
+
+export type WithdrawInvitationData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        invitation_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/invitations/{invitation_id}';
+};
+
+export type WithdrawInvitationErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type WithdrawInvitationError = WithdrawInvitationErrors[keyof WithdrawInvitationErrors];
+
+export type WithdrawInvitationResponses = {
+    /**
+     * The invitation is gone
+     */
+    204: void;
+};
+
+export type WithdrawInvitationResponse = WithdrawInvitationResponses[keyof WithdrawInvitationResponses];
+
+export type ListMyInvitationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/invitations';
+};
+
+export type ListMyInvitationsErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+};
+
+export type ListMyInvitationsError = ListMyInvitationsErrors[keyof ListMyInvitationsErrors];
+
+export type ListMyInvitationsResponses = {
+    /**
+     * Your invitations
+     */
+    200: Array<MyInvitation>;
+};
+
+export type ListMyInvitationsResponse = ListMyInvitationsResponses[keyof ListMyInvitationsResponses];
+
+export type DeclineInvitationData = {
+    body?: never;
+    path: {
+        invitation_id: string;
+    };
+    query?: never;
+    url: '/invitations/{invitation_id}';
+};
+
+export type DeclineInvitationErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type DeclineInvitationError = DeclineInvitationErrors[keyof DeclineInvitationErrors];
+
+export type DeclineInvitationResponses = {
+    /**
+     * The invitation is gone
+     */
+    204: void;
+};
+
+export type DeclineInvitationResponse = DeclineInvitationResponses[keyof DeclineInvitationResponses];
+
+export type AcceptInvitationData = {
+    body?: never;
+    path: {
+        invitation_id: string;
+    };
+    query?: never;
+    url: '/invitations/{invitation_id}/accept';
+};
+
+export type AcceptInvitationErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type AcceptInvitationError = AcceptInvitationErrors[keyof AcceptInvitationErrors];
+
+export type AcceptInvitationResponses = {
+    /**
+     * The tenant you now belong to
+     */
+    200: Tenant;
+};
+
+export type AcceptInvitationResponse = AcceptInvitationResponses[keyof AcceptInvitationResponses];

@@ -65,6 +65,8 @@ spec:
             - name: DEMUX_OIDC_REQUIRED_VALUE
               value: {{ .requiredValue | quote }}
             {{- end }}
+            - name: DEMUX_MAX_TENANTS_PER_USER
+              value: {{ .Values.limits.tenantsPerUser | quote }}
           ports:
             - name: http
               containerPort: 8080

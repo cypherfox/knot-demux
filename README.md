@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: users can log in through an OIDC identity provider, but there is nothing to manage yet. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, create tenants and invite others, but sinks are still missing. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -20,16 +20,19 @@ For work on the frontend, start the server with `DEMUX_PUBLIC_URL=http://localho
 
 | Variable | Meaning |
 |---|---|
-| `DEMUX_DATABASE_URL` | Required. Postgres URL. The role must own the database and must not be a superuser. |
+| `DEMUX_DATABASE_URL` | Required. Postgres URL. The role must own the database. Demux refuses superusers and roles with `BYPASSRLS`, because row-level security, which separates the tenants, does not apply to them. |
 | `DEMUX_PUBLIC_URL` | Required. The address browsers use, such as `https://demux.example.com`. Use `https` except for development, as cookies are protected only then. |
 | `DEMUX_OIDC_ISSUER` | Required. Issuer URL of the identity provider. |
 | `DEMUX_OIDC_CLIENT_ID` | Required. |
 | `DEMUX_OIDC_CLIENT_SECRET` | Leave empty for a public client. |
 | `DEMUX_OIDC_SCOPES` | `openid profile email` by default. Add what your provider needs to send groups or roles. |
 | `DEMUX_OIDC_REQUIRED_CLAIM`, `DEMUX_OIDC_REQUIRED_VALUE` | Let in only users whose claim contains the value, such as `groups` and `demux-users`. Without them, every user of the provider can log in. |
+| `DEMUX_MAX_TENANTS_PER_USER` | How many existing tenants each user may have created, 10 by default. |
 | `DEMUX_ADDR` | Listen address, `:8080` by default. |
 
 Register `<public URL>/auth/callback` as redirect URI and `<public URL>/` as post-logout redirect URI at the provider. The required claim can be a string, a list or an object whose keys are the values, as Zitadel sends roles. It is checked at login, and a login lasts 8 hours.
+
+Invitations reach only users whose email address the provider has verified (`email_verified`). Demux sends no email.
 
 `/healthz` answers while the process runs. `/readyz` answers 200 only while the database is reachable.
 

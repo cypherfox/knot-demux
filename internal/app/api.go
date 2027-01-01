@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
@@ -20,8 +21,21 @@ import (
 type apiServer struct {
 	login   *login
 	queries *db.Queries
+	pool    *pgxpool.Pool
 	log     *slog.Logger
+	// maxTenants limits how many existing tenants one user has created.
+	maxTenants int
 }
+
+// apiError is an error that the caller may see.
+type apiError struct {
+	status  int
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+const maxRequestBody = 1 << 20
 
 // caller is the logged-in user of an API request.
 type caller struct {
@@ -42,14 +56,23 @@ func (s *apiServer) handler() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 	strict := api.NewStrictHandlerWithOptions(s, nil, api.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			writeError(w, http.StatusBadRequest, err.Error())
-		},
+		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
+			var known *apiError
+			if errors.As(err, &known) {
+				writeError(w, known.status, known.message)
+				return
+			}
 			s.internalError(w, err)
 		},
 	})
-	return s.authenticate(api.HandlerWithOptions(strict, api.StdHTTPServerOptions{BaseURL: "/api", BaseRouter: mux}))
+	return s.authenticate(api.HandlerWithOptions(strict, api.StdHTTPServerOptions{
+		BaseURL: "/api", BaseRouter: mux, ErrorHandlerFunc: badRequest,
+	}))
+}
+
+func badRequest(w http.ResponseWriter, _ *http.Request, err error) {
+	writeError(w, http.StatusBadRequest, err.Error())
 }
 
 // authenticate guards the whole API, including paths that do not exist, so a
@@ -79,6 +102,7 @@ func (s *apiServer) authenticate(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "the X-CSRF-Token header is missing or wrong")
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 	})
 }
@@ -106,7 +130,9 @@ func writeError(w http.ResponseWriter, status int, message string) {
 func (s *apiServer) GetSession(ctx context.Context, _ api.GetSessionRequestObject) (api.GetSessionResponseObject, error) {
 	c := callerFrom(ctx)
 	return api.GetSession200JSONResponse{
-		User:      api.User{Name: c.user.Name, Email: c.user.Email},
+		User: api.User{
+			Id: c.user.ID, Name: c.user.Name, Email: c.user.Email, EmailVerified: c.verifiedEmail() != "",
+		},
 		CsrfToken: c.csrfToken,
 	}, nil
 }

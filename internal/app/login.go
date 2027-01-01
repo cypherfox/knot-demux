@@ -254,6 +254,12 @@ func (who identity) text(claim string) string {
 	return strings.TrimSpace(s)
 }
 
+// emailVerified accepts a string too, as some providers send one.
+func (who identity) emailVerified() bool {
+	verified, _ := who.claims["email_verified"].(bool)
+	return verified || who.text("email_verified") == "true"
+}
+
 func (l *login) createSession(ctx context.Context, who identity) (token string, err error) {
 	email := who.text("email")
 	name := who.subject
@@ -267,7 +273,7 @@ func (l *login) createSession(ctx context.Context, who identity) (token string, 
 		return "", err
 	}
 	user, err := l.queries.SaveUser(ctx, db.SaveUserParams{
-		Issuer: who.issuer, Subject: who.subject, Name: name, Email: email,
+		Issuer: who.issuer, Subject: who.subject, Name: name, Email: email, EmailVerified: who.emailVerified(),
 	})
 	if err != nil {
 		return "", err

@@ -1,15 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
-
-// e2e/run.sh creates both users. Only alice has the role that demux requires.
-
-async function logIn(page: Page, user: string) {
-  await page.goto('/')
-  await page.getByRole('link', { name: 'Log in' }).click()
-  await page.locator('#loginName').fill(user)
-  await page.locator('#submit-button').click()
-  await page.locator('#password').fill('Password1!')
-  await page.locator('#submit-button').click()
-}
+import { expect, test } from '@playwright/test'
+import { logIn } from './users'
 
 test('a user logs in, sees their name and logs out', async ({ page }) => {
   await logIn(page, 'alice')
