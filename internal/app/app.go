@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cypherfox/knot-demux/internal/receiver"
+	"github.com/cypherfox/knot-demux/internal/secret"
 )
 
 // shutdownTimeout is how long running requests may take to finish. It stays
@@ -31,6 +34,13 @@ type Server struct {
 // New migrates the database and starts listening. The caller must call Serve
 // or Close. assets is the built frontend.
 func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Server, error) {
+	secrets, err := secret.NewBox(cfg.EncryptionKey)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.LookupHost == nil {
+		cfg.LookupHost = receiver.LookupDNS
+	}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("configure database: %w", err)
@@ -56,7 +66,7 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 		ln:   ln,
 		pool: pool,
 		http: &http.Server{
-			Handler:           routes(cfg, pool, assets, log),
+			Handler:           routes(cfg, pool, secrets, assets, log),
 			ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		},

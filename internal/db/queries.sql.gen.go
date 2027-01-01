@@ -43,6 +43,29 @@ func (q *Queries) ChangeRole(ctx context.Context, arg ChangeRoleParams) error {
 	return err
 }
 
+const changeSink = `-- name: ChangeSink :exec
+UPDATE sinks SET name = $3, url = $4, token = $5 WHERE tenant_id = $1 AND id = $2
+`
+
+type ChangeSinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Name     string
+	Url      string
+	Token    []byte
+}
+
+func (q *Queries) ChangeSink(ctx context.Context, arg ChangeSinkParams) error {
+	_, err := q.db.Exec(ctx, changeSink,
+		arg.TenantID,
+		arg.ID,
+		arg.Name,
+		arg.Url,
+		arg.Token,
+	)
+	return err
+}
+
 const countCreatedTenants = `-- name: CountCreatedTenants :one
 SELECT count(*) FROM tenant_creations WHERE user_id = $1
 `
@@ -70,6 +93,17 @@ func (q *Queries) CountOtherAdmins(ctx context.Context, arg CountOtherAdminsPara
 	return count, err
 }
 
+const countSinks = `-- name: CountSinks :one
+SELECT count(*) FROM sinks WHERE tenant_id = $1
+`
+
+func (q *Queries) CountSinks(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countSinks, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
 `
@@ -82,6 +116,31 @@ type CreateSessionParams struct {
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
 	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	return err
+}
+
+const createSink = `-- name: CreateSink :exec
+INSERT INTO sinks (id, tenant_id, name, type, url, token) VALUES ($1, $2, $3, $4, $5, $6)
+`
+
+type CreateSinkParams struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Name     string
+	Type     string
+	Url      string
+	Token    []byte
+}
+
+func (q *Queries) CreateSink(ctx context.Context, arg CreateSinkParams) error {
+	_, err := q.db.Exec(ctx, createSink,
+		arg.ID,
+		arg.TenantID,
+		arg.Name,
+		arg.Type,
+		arg.Url,
+		arg.Token,
+	)
 	return err
 }
 
@@ -115,6 +174,23 @@ DELETE FROM sessions WHERE token_hash = $1
 func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	_, err := q.db.Exec(ctx, deleteSession, tokenHash)
 	return err
+}
+
+const deleteSink = `-- name: DeleteSink :execrows
+DELETE FROM sinks WHERE tenant_id = $1 AND id = $2
+`
+
+type DeleteSinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) DeleteSink(ctx context.Context, arg DeleteSinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSink, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteTenant = `-- name: DeleteTenant :exec
@@ -239,6 +315,37 @@ func (q *Queries) GetSessionUser(ctx context.Context, arg GetSessionUserParams) 
 	return i, err
 }
 
+const getSink = `-- name: GetSink :one
+SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
+FROM sinks WHERE tenant_id = $1 AND id = $2
+`
+
+type GetSinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type GetSinkRow struct {
+	ID       uuid.UUID
+	Name     string
+	Type     string
+	Url      string
+	HasToken bool
+}
+
+func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, error) {
+	row := q.db.QueryRow(ctx, getSink, arg.TenantID, arg.ID)
+	var i GetSinkRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Url,
+		&i.HasToken,
+	)
+	return i, err
+}
+
 const getTenant = `-- name: GetTenant :one
 SELECT tenants.id, tenants.name, memberships.role
 FROM tenants JOIN memberships ON memberships.tenant_id = tenants.id
@@ -359,6 +466,46 @@ func (q *Queries) ListMembers(ctx context.Context, tenantID uuid.UUID) ([]ListMe
 	return items, nil
 }
 
+const listSinks = `-- name: ListSinks :many
+SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
+FROM sinks WHERE tenant_id = $1
+ORDER BY lower(name), id
+`
+
+type ListSinksRow struct {
+	ID       uuid.UUID
+	Name     string
+	Type     string
+	Url      string
+	HasToken bool
+}
+
+func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSinksRow, error) {
+	rows, err := q.db.Query(ctx, listSinks, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSinksRow
+	for rows.Next() {
+		var i ListSinksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Type,
+			&i.Url,
+			&i.HasToken,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantInvitations = `-- name: ListTenantInvitations :many
 SELECT id, email, expires_at FROM invitations
 WHERE tenant_id = $1 AND expires_at > $2::timestamptz
@@ -427,6 +574,36 @@ func (q *Queries) ListTenants(ctx context.Context, userID uuid.UUID) ([]ListTena
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockSink = `-- name: LockSink :one
+SELECT id, name, type, url, token FROM sinks WHERE tenant_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockSinkParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type LockSinkRow struct {
+	ID    uuid.UUID
+	Name  string
+	Type  string
+	Url   string
+	Token []byte
+}
+
+func (q *Queries) LockSink(ctx context.Context, arg LockSinkParams) (LockSinkRow, error) {
+	row := q.db.QueryRow(ctx, lockSink, arg.TenantID, arg.ID)
+	var i LockSinkRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.Url,
+		&i.Token,
+	)
+	return i, err
 }
 
 const lockTenant = `-- name: LockTenant :exec

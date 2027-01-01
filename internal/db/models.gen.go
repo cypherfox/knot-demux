@@ -29,6 +29,16 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
+type Sink struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	Name      string
+	Type      string
+	Url       string
+	Token     []byte
+	CreatedAt time.Time
+}
+
 type Tenant struct {
 	ID        uuid.UUID
 	Name      string

@@ -15,6 +15,8 @@ import (
 
 	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
+	"github.com/cypherfox/knot-demux/internal/receiver"
+	"github.com/cypherfox/knot-demux/internal/secret"
 )
 
 // apiServer implements the operations of api/openapi.yaml.
@@ -25,6 +27,9 @@ type apiServer struct {
 	log     *slog.Logger
 	// maxTenants limits how many existing tenants one user has created.
 	maxTenants int
+	maxSinks   int // per tenant
+	receivers  receiver.Rules
+	secrets    *secret.Box
 }
 
 // apiError is an error that the caller may see.

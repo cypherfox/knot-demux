@@ -18,6 +18,7 @@ import {
   type TenantInvitation,
 } from '../client'
 import ConfirmButton from '../components/ConfirmButton.vue'
+import SinkSection from '../components/SinkSection.vue'
 import { session, tenants } from '../store'
 
 const props = defineProps<{ id: string }>()
@@ -109,7 +110,9 @@ const me = computed(() => members.value.find((m) => m.user_id === session.value?
   <template v-if="tenant">
     <h1 class="break-words text-2xl font-semibold text-slate-900">{{ tenant.name }}</h1>
 
-    <section class="mt-8">
+    <SinkSection :tenant-id="tenant.id" />
+
+    <section class="mt-10">
       <h2 class="text-lg font-semibold text-slate-900">Members</h2>
       <ul class="mt-3 divide-y divide-slate-200 border-y border-slate-200">
         <li v-for="member in members" :key="member.user_id" class="flex flex-wrap items-center gap-3 py-3">

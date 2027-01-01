@@ -12,11 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cypherfox/knot-demux/internal/db"
+	"github.com/cypherfox/knot-demux/internal/receiver"
+	"github.com/cypherfox/knot-demux/internal/secret"
 )
 
 const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
-func routes(cfg Config, pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http.Handler {
+func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, log *slog.Logger) http.Handler {
 	queries := db.New(pool)
 	login := newLogin(cfg, queries, log)
 	mux := http.NewServeMux()
@@ -37,6 +39,8 @@ func routes(cfg Config, pool *pgxpool.Pool, assets fs.FS, log *slog.Logger) http
 	mux.HandleFunc("GET /auth/callback", login.finish)
 	mux.Handle("/api/", (&apiServer{
 		login: login, queries: queries, pool: pool, log: log, maxTenants: cfg.MaxTenantsPerUser,
+		maxSinks: cfg.MaxSinksPerTenant, secrets: secrets,
+		receivers: receiver.Rules{Allowed: cfg.AllowedReceivers, Lookup: cfg.LookupHost},
 	}).handler())
 	mux.Handle("/", frontend(assets))
 	return securityHeaders(mux)

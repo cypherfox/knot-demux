@@ -121,3 +121,27 @@ ORDER BY lower(tenants.name), invitations.id;
 DELETE FROM invitations
 WHERE id = $1 AND email = $2 AND expires_at > sqlc.arg(now)::timestamptz
 RETURNING tenant_id;
+
+-- name: ListSinks :many
+SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
+FROM sinks WHERE tenant_id = $1
+ORDER BY lower(name), id;
+
+-- name: GetSink :one
+SELECT id, name, type, url, (token IS NOT NULL)::boolean AS has_token
+FROM sinks WHERE tenant_id = $1 AND id = $2;
+
+-- name: LockSink :one
+SELECT id, name, type, url, token FROM sinks WHERE tenant_id = $1 AND id = $2 FOR UPDATE;
+
+-- name: CountSinks :one
+SELECT count(*) FROM sinks WHERE tenant_id = $1;
+
+-- name: CreateSink :exec
+INSERT INTO sinks (id, tenant_id, name, type, url, token) VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: ChangeSink :exec
+UPDATE sinks SET name = $3, url = $4, token = $5 WHERE tenant_id = $1 AND id = $2;
+
+-- name: DeleteSink :execrows
+DELETE FROM sinks WHERE tenant_id = $1 AND id = $2;

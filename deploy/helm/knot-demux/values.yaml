@@ -41,6 +41,20 @@ oidc:
 limits:
   # How many existing tenants each user may have created.
   tenantsPerUser: 10
+  sinksPerTenant: 50
+
+# Protects the tokens of sinks in the database: 32 bytes in base64, for example
+# from `openssl rand -base64 32`. Set key, or name an existing Secret that holds
+# it. Keep a copy: without the key, stored tokens cannot be read any more.
+encryption:
+  key: ""
+  existingSecretName: ""
+  existingSecretKey: encryption-key
+
+# Sinks must use wss:// and a public address, so that they cannot probe your
+# network. List exceptions here: host names, *.domain, addresses or networks.
+# Plain ws:// is allowed for them too.
+allowedReceivers: []
 
 service:
   type: ClusterIP

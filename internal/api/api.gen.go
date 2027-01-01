@@ -34,6 +34,21 @@ func (e Role) Valid() bool {
 	}
 }
 
+// Defines values for SinkType.
+const (
+	KnotWebsocket SinkType = "knot-websocket"
+)
+
+// Valid indicates whether the value is a known member of the SinkType enum.
+func (e SinkType) Valid() bool {
+	switch e {
+	case KnotWebsocket:
+		return true
+	default:
+		return false
+	}
+}
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
@@ -70,6 +85,20 @@ type NewInvitation struct {
 	Email string `json:"email"`
 }
 
+// NewSink defines model for NewSink.
+type NewSink struct {
+	Name string `json:"name"`
+
+	// Token Sent to the receiver as a bearer token. Printable ASCII.
+	Token *string `json:"token,omitempty"`
+
+	// Type How events are delivered. knot-websocket works like Knot's own change event hook.
+	Type SinkType `json:"type"`
+
+	// Url A wss:// URL with a public address. Operators can allow others. It is stored in a normalized form.
+	Url string `json:"url"`
+}
+
 // NewTenant defines model for NewTenant.
 type NewTenant struct {
 	Name string `json:"name"`
@@ -84,6 +113,32 @@ type Session struct {
 	CsrfToken string `json:"csrf_token"`
 	User      User   `json:"user"`
 }
+
+// Sink defines model for Sink.
+type Sink struct {
+	// HasToken Whether a token is stored. The token itself is never returned.
+	HasToken bool               `json:"has_token"`
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
+
+	// Type How events are delivered. knot-websocket works like Knot's own change event hook.
+	Type SinkType `json:"type"`
+	Url  string   `json:"url"`
+}
+
+// SinkChange Properties that are left out stay as they are.
+type SinkChange struct {
+	Name *string `json:"name,omitempty"`
+
+	// Token An empty string removes the stored token.
+	Token *string `json:"token,omitempty"`
+
+	// Url If a token is stored, a new URL also needs the token property, so that nobody can send a stored token elsewhere.
+	Url *string `json:"url,omitempty"`
+}
+
+// SinkType How events are delivered. knot-websocket works like Knot's own change event hook.
+type SinkType string
 
 // Tenant defines model for Tenant.
 type Tenant struct {
@@ -115,6 +170,9 @@ type User struct {
 // InvitationId defines model for invitation_id.
 type InvitationId = openapi_types.UUID
 
+// SinkId defines model for sink_id.
+type SinkId = openapi_types.UUID
+
 // TenantId defines model for tenant_id.
 type TenantId = openapi_types.UUID
 
@@ -129,6 +187,12 @@ type CreateInvitationJSONRequestBody = NewInvitation
 
 // ChangeMemberJSONRequestBody defines body for ChangeMember for application/json ContentType.
 type ChangeMemberJSONRequestBody = MemberChange
+
+// CreateSinkJSONRequestBody defines body for CreateSink for application/json ContentType.
+type CreateSinkJSONRequestBody = NewSink
+
+// ChangeSinkJSONRequestBody defines body for ChangeSink for application/json ContentType.
+type ChangeSinkJSONRequestBody = SinkChange
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -177,6 +241,21 @@ type ServerInterface interface {
 	// ChangeMember Change a member's role (admins)
 	// (PATCH /tenants/{tenant_id}/members/{user_id})
 	ChangeMember(w http.ResponseWriter, r *http.Request, tenantId TenantId, userId UserId)
+	// ListSinks List the sinks of a tenant
+	// (GET /tenants/{tenant_id}/sinks)
+	ListSinks(w http.ResponseWriter, r *http.Request, tenantId TenantId)
+	// CreateSink Add a sink
+	// (POST /tenants/{tenant_id}/sinks)
+	CreateSink(w http.ResponseWriter, r *http.Request, tenantId TenantId)
+	// DeleteSink Delete a sink
+	// (DELETE /tenants/{tenant_id}/sinks/{sink_id})
+	DeleteSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
+	// GetSink Show a sink
+	// (GET /tenants/{tenant_id}/sinks/{sink_id})
+	GetSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
+	// ChangeSink Change a sink
+	// (PATCH /tenants/{tenant_id}/sinks/{sink_id})
+	ChangeSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -545,6 +624,163 @@ func (siw *ServerInterfaceWrapper) ChangeMember(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListSinks operation middleware
+func (siw *ServerInterfaceWrapper) ListSinks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSinks(w, r, tenantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSink operation middleware
+func (siw *ServerInterfaceWrapper) CreateSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSink(w, r, tenantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId SinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", r.PathValue("sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSink(w, r, tenantId, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSink operation middleware
+func (siw *ServerInterfaceWrapper) GetSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId SinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", r.PathValue("sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSink(w, r, tenantId, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeSink operation middleware
+func (siw *ServerInterfaceWrapper) ChangeSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId SinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", r.PathValue("sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeSink(w, r, tenantId, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -677,6 +913,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/invitations", wrapper.ListTenantInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tenants/{tenant_id}/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tenants/{tenant_id}/invitations/{invitation_id}", wrapper.WithdrawInvitation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/sinks", wrapper.ListSinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tenants/{tenant_id}/sinks", wrapper.CreateSink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.DeleteSink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.GetSink)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.ChangeSink)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/invitations", wrapper.ListMyInvitations)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/invitations/{invitation_id}", wrapper.DeclineInvitation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/invitations/{invitation_id}/accept", wrapper.AcceptInvitation)
@@ -1581,6 +1822,339 @@ func (response ChangeMember409JSONResponse) VisitChangeMemberResponse(w http.Res
 	return err
 }
 
+type ListSinksRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+}
+
+type ListSinksResponseObject interface {
+	VisitListSinksResponse(w http.ResponseWriter) error
+}
+
+type ListSinks200JSONResponse []Sink
+
+func (response ListSinks200JSONResponse) VisitListSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSinks401JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListSinks401JSONResponse) VisitListSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSinks404JSONResponse Error
+
+func (response ListSinks404JSONResponse) VisitListSinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSinkRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	Body     *CreateSinkJSONRequestBody
+}
+
+type CreateSinkResponseObject interface {
+	VisitCreateSinkResponse(w http.ResponseWriter) error
+}
+
+type CreateSink201JSONResponse Sink
+
+func (response CreateSink201JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSink400JSONResponse struct{ ErrorJSONResponse }
+
+func (response CreateSink400JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSink401JSONResponse Error
+
+func (response CreateSink401JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSink403JSONResponse Error
+
+func (response CreateSink403JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSink404JSONResponse Error
+
+func (response CreateSink404JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSink409JSONResponse Error
+
+func (response CreateSink409JSONResponse) VisitCreateSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSinkRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	SinkId   SinkId   `json:"sink_id"`
+}
+
+type DeleteSinkResponseObject interface {
+	VisitDeleteSinkResponse(w http.ResponseWriter) error
+}
+
+type DeleteSink204Response struct {
+}
+
+func (response DeleteSink204Response) VisitDeleteSinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSink401JSONResponse struct{ ErrorJSONResponse }
+
+func (response DeleteSink401JSONResponse) VisitDeleteSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSink403JSONResponse Error
+
+func (response DeleteSink403JSONResponse) VisitDeleteSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSink404JSONResponse Error
+
+func (response DeleteSink404JSONResponse) VisitDeleteSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSinkRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	SinkId   SinkId   `json:"sink_id"`
+}
+
+type GetSinkResponseObject interface {
+	VisitGetSinkResponse(w http.ResponseWriter) error
+}
+
+type GetSink200JSONResponse Sink
+
+func (response GetSink200JSONResponse) VisitGetSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSink401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetSink401JSONResponse) VisitGetSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSink404JSONResponse Error
+
+func (response GetSink404JSONResponse) VisitGetSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSinkRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	SinkId   SinkId   `json:"sink_id"`
+	Body     *ChangeSinkJSONRequestBody
+}
+
+type ChangeSinkResponseObject interface {
+	VisitChangeSinkResponse(w http.ResponseWriter) error
+}
+
+type ChangeSink200JSONResponse Sink
+
+func (response ChangeSink200JSONResponse) VisitChangeSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSink400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ChangeSink400JSONResponse) VisitChangeSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSink401JSONResponse Error
+
+func (response ChangeSink401JSONResponse) VisitChangeSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSink403JSONResponse Error
+
+func (response ChangeSink403JSONResponse) VisitChangeSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeSink404JSONResponse Error
+
+func (response ChangeSink404JSONResponse) VisitChangeSinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListMyInvitations List the open invitations to your verified email address
@@ -1628,6 +2202,21 @@ type StrictServerInterface interface {
 	// ChangeMember Change a member's role (admins)
 	// (PATCH /tenants/{tenant_id}/members/{user_id})
 	ChangeMember(ctx context.Context, request ChangeMemberRequestObject) (ChangeMemberResponseObject, error)
+	// ListSinks List the sinks of a tenant
+	// (GET /tenants/{tenant_id}/sinks)
+	ListSinks(ctx context.Context, request ListSinksRequestObject) (ListSinksResponseObject, error)
+	// CreateSink Add a sink
+	// (POST /tenants/{tenant_id}/sinks)
+	CreateSink(ctx context.Context, request CreateSinkRequestObject) (CreateSinkResponseObject, error)
+	// DeleteSink Delete a sink
+	// (DELETE /tenants/{tenant_id}/sinks/{sink_id})
+	DeleteSink(ctx context.Context, request DeleteSinkRequestObject) (DeleteSinkResponseObject, error)
+	// GetSink Show a sink
+	// (GET /tenants/{tenant_id}/sinks/{sink_id})
+	GetSink(ctx context.Context, request GetSinkRequestObject) (GetSinkResponseObject, error)
+	// ChangeSink Change a sink
+	// (PATCH /tenants/{tenant_id}/sinks/{sink_id})
+	ChangeSink(ctx context.Context, request ChangeSinkRequestObject) (ChangeSinkResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -2069,6 +2658,153 @@ func (sh *strictHandler) ChangeMember(w http.ResponseWriter, r *http.Request, te
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeMemberResponseObject); ok {
 		if err := validResponse.VisitChangeMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSinks operation middleware
+func (sh *strictHandler) ListSinks(w http.ResponseWriter, r *http.Request, tenantId TenantId) {
+	var request ListSinksRequestObject
+
+	request.TenantId = tenantId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSinks(ctx, request.(ListSinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSinks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSinksResponseObject); ok {
+		if err := validResponse.VisitListSinksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSink operation middleware
+func (sh *strictHandler) CreateSink(w http.ResponseWriter, r *http.Request, tenantId TenantId) {
+	var request CreateSinkRequestObject
+
+	request.TenantId = tenantId
+
+	var body CreateSinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSink(ctx, request.(CreateSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSinkResponseObject); ok {
+		if err := validResponse.VisitCreateSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSink operation middleware
+func (sh *strictHandler) DeleteSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId) {
+	var request DeleteSinkRequestObject
+
+	request.TenantId = tenantId
+	request.SinkId = sinkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSink(ctx, request.(DeleteSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSinkResponseObject); ok {
+		if err := validResponse.VisitDeleteSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSink operation middleware
+func (sh *strictHandler) GetSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId) {
+	var request GetSinkRequestObject
+
+	request.TenantId = tenantId
+	request.SinkId = sinkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSink(ctx, request.(GetSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSinkResponseObject); ok {
+		if err := validResponse.VisitGetSinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeSink operation middleware
+func (sh *strictHandler) ChangeSink(w http.ResponseWriter, r *http.Request, tenantId TenantId, sinkId SinkId) {
+	var request ChangeSinkRequestObject
+
+	request.TenantId = tenantId
+	request.SinkId = sinkId
+
+	var body ChangeSinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeSink(ctx, request.(ChangeSinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeSink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeSinkResponseObject); ok {
+		if err := validResponse.VisitChangeSinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
