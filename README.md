@@ -53,3 +53,13 @@ make e2e E2E_CONTEXT=my-cluster      # uses a context from your kubeconfig
 | `E2E_KEEP` | Set to `1` to keep the namespace for debugging. |
 
 Each run writes logs to `.e2e/logs/<namespace>/`. After a failure they include the logs of every pod.
+
+## Releasing
+
+Push a tag on `main` with the version, such as `v0.1.0`, or `v0.2.0-rc.1` for a pre-release:
+
+```sh
+git tag v0.1.0 origin/main && git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) runs all tests again. Then it publishes the image `ghcr.io/cypherfox/knot-demux` and the Helm chart `oci://ghcr.io/cypherfox/charts/knot-demux` under this version, and creates a GitHub release that lists the changes. Don't move a tag that is released: choose a new version instead.

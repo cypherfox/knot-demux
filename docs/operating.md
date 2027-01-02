@@ -8,16 +8,16 @@ Demux receives the page events of one Knot instance and passes them on to the re
 - A Postgres database. The harness tests demux with Postgres 18.
 - An OIDC identity provider
 - A Knot instance with the change event hook, and permission to change its settings
-- An image registry that your cluster can pull from, as there are no published images yet
 
 ## Installing
 
-**1. Build the image** from a checkout of this repository, and push it:
+**1. Choose a version** from the [releases](https://github.com/cypherfox/knot-demux/releases). The image and the Helm chart of a release have the same version, such as `0.1.0` for the tag `v0.1.0`. The image runs on amd64 and arm64. With the GitHub CLI, you can check that it was built by this repository's release workflow:
 
 ```sh
-docker build -t registry.example.com/knot-demux:0.1.0 .
-docker push registry.example.com/knot-demux:0.1.0
+gh attestation verify oci://ghcr.io/cypherfox/knot-demux:0.1.0 --repo cypherfox/knot-demux
 ```
+
+To run a version that isn't released, build the image with `docker build`, push it to a registry of yours, set `image.repository` and `image.tag`, and use `deploy/helm/knot-demux` from your checkout as the chart.
 
 **2. Create the database.** The role must own it and must be an ordinary role: demux refuses to start as a superuser or with `BYPASSRLS`, because Postgres would then not separate the tenants.
 
@@ -49,9 +49,6 @@ Keep a copy of the encryption key apart from the database backups. Without it, n
 **5. Write `values.yaml`:**
 
 ```yaml
-image:
-  repository: registry.example.com/knot-demux
-  tag: 0.1.0
 replicaCount: 2
 publicUrl: https://demux.example.com
 database:
@@ -79,7 +76,8 @@ ingress:
 **6. Install:**
 
 ```sh
-helm install demux deploy/helm/knot-demux --namespace demux --values values.yaml --wait
+helm install demux oci://ghcr.io/cypherfox/charts/knot-demux --version 0.1.0 \
+  --namespace demux --values values.yaml --wait
 ```
 
 Demux creates its tables when it starts. Then open the public URL and log in. Any user who can log in can create a tenant; there is no administrator across tenants.
@@ -187,5 +185,5 @@ A rising `not_connected` or `demux_targets{state="disconnected"}` usually means 
 - **Health:** `/healthz` answers while the process runs. `/readyz` answers 200 only while the database is reachable.
 - **Logs** are JSON on standard error. They contain no sink URLs, page titles, tenant names or secrets. Who changed what in a tenant is in its audit log, which only the tenant's admins can read and which goes back 90 days. Deleting a tenant deletes its audit log too.
 - **Backups:** Postgres holds all data. Back it up, and keep the encryption key elsewhere.
-- **Upgrades:** change the image tag and run `helm upgrade`. Demux changes its tables when it starts, and there is no way back to an older version except restoring a backup.
+- **Upgrades:** run `helm upgrade` with the new `--version`. Demux changes its tables when it starts, and there is no way back to an older version except restoring a backup.
 - **Restarts:** events that arrive while no pod is running are lost, as Knot doesn't repeat them. With two or more replicas, Knot reconnects to another pod.

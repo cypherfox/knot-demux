@@ -23,6 +23,7 @@ import (
 	"github.com/cypherfox/knot-demux/internal/app"
 	"github.com/cypherfox/knot-demux/internal/receiver"
 	"github.com/cypherfox/knot-demux/internal/testknot"
+	"github.com/cypherfox/knot-demux/internal/version"
 )
 
 const hookToken = "hook-token-of-knot"
@@ -288,11 +289,11 @@ func TestEventsAreForwardedUnchanged(t *testing.T) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		for _, m := range r.got {
-			if err := json.Unmarshal([]byte(m), &hello); err == nil && hello.Type == "hello" && hello.InstanceID != "" && hello.Version != "" {
+			if err := json.Unmarshal([]byte(m), &hello); err == nil && hello.Type == "hello" && hello.InstanceID != "" && hello.Version == version.Current {
 				return ""
 			}
 		}
-		return "no greeting"
+		return fmt.Sprintf("no greeting of version %s, last %+v", version.Current, hello)
 	})
 	eventually(t, func() string {
 		if got := alice.status(docs, id); got.State != "connected" || got.LastDeliveryAt == nil || got.LastError == "" {
