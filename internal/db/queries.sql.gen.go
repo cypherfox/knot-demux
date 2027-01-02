@@ -160,6 +160,29 @@ func (q *Queries) CountSubscriptions(ctx context.Context, arg CountSubscriptions
 	return count, err
 }
 
+const createApiToken = `-- name: CreateApiToken :one
+INSERT INTO api_tokens (tenant_id, user_id, name, token_hash) VALUES ($1, $2, $3, $4) RETURNING id
+`
+
+type CreateApiTokenParams struct {
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	Name      string
+	TokenHash []byte
+}
+
+func (q *Queries) CreateApiToken(ctx context.Context, arg CreateApiTokenParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createApiToken,
+		arg.TenantID,
+		arg.UserID,
+		arg.Name,
+		arg.TokenHash,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createSession = `-- name: CreateSession :exec
 INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
 `
@@ -316,6 +339,15 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessions
 	return err
 }
 
+const deleteUserTokens = `-- name: DeleteUserTokens :exec
+DELETE FROM api_tokens WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserTokens(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserTokens, userID)
+	return err
+}
+
 const enterForwarder = `-- name: EnterForwarder :exec
 
 SELECT set_config('demux.forwarder', 'on', true)
@@ -324,6 +356,22 @@ SELECT set_config('demux.forwarder', 'on', true)
 // The queries below are for the forwarder, which works for all tenants.
 func (q *Queries) EnterForwarder(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, enterForwarder)
+	return err
+}
+
+const enterOneTenant = `-- name: EnterOneTenant :exec
+SELECT set_config('demux.tenant_ids', coalesce(array_agg(tenant_id), '{}')::text, true)
+FROM memberships WHERE user_id = $1 AND tenant_id = $2
+`
+
+type EnterOneTenantParams struct {
+	UserID   uuid.UUID
+	TenantID uuid.UUID
+}
+
+// EnterOwnTenants for an API token, which works in one tenant only.
+func (q *Queries) EnterOneTenant(ctx context.Context, arg EnterOneTenantParams) error {
+	_, err := q.db.Exec(ctx, enterOneTenant, arg.UserID, arg.TenantID)
 	return err
 }
 
@@ -344,6 +392,16 @@ SELECT set_config('demux.tenant_ids', array_append(current_tenant_ids(), $1::uui
 // Adds a tenant that the user is about to join. Check first that they may.
 func (q *Queries) EnterTenant(ctx context.Context, tenantID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, enterTenant, tenantID)
+	return err
+}
+
+const enterToken = `-- name: EnterToken :exec
+SELECT set_config('demux.api_token', encode($1::bytea, 'hex'), true)
+`
+
+// Lets the next query find the API token that a request presents.
+func (q *Queries) EnterToken(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, enterToken, tokenHash)
 	return err
 }
 
@@ -400,6 +458,22 @@ func (q *Queries) FindMovedPage(ctx context.Context, arg FindMovedPageParams) ([
 		return nil, err
 	}
 	return items, nil
+}
+
+const findUser = `-- name: FindUser :one
+SELECT id FROM users WHERE issuer = $1 AND subject = $2
+`
+
+type FindUserParams struct {
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) FindUser(ctx context.Context, arg FindUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findUser, arg.Issuer, arg.Subject)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const forgetPages = `-- name: ForgetPages :exec
@@ -597,6 +671,33 @@ func (q *Queries) GetTenant(ctx context.Context, arg GetTenantParams) (GetTenant
 	return i, err
 }
 
+const getTokenUser = `-- name: GetTokenUser :one
+SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id
+FROM api_tokens JOIN users ON users.id = api_tokens.user_id
+WHERE api_tokens.token_hash = $1
+`
+
+type GetTokenUserRow struct {
+	ID            uuid.UUID
+	Name          string
+	Email         string
+	EmailVerified bool
+	TenantID      uuid.UUID
+}
+
+func (q *Queries) GetTokenUser(ctx context.Context, tokenHash []byte) (GetTokenUserRow, error) {
+	row := q.db.QueryRow(ctx, getTokenUser, tokenHash)
+	var i GetTokenUserRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Email,
+		&i.EmailVerified,
+		&i.TenantID,
+	)
+	return i, err
+}
+
 const isMemberEmail = `-- name: IsMemberEmail :one
 SELECT EXISTS (
     SELECT 1 FROM memberships JOIN users ON users.id = memberships.user_id
@@ -694,6 +795,51 @@ func (q *Queries) ListAllSubscriptions(ctx context.Context) ([]ListAllSubscripti
 			&i.PageID,
 			&i.Subtree,
 			&i.UserID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listApiTokens = `-- name: ListApiTokens :many
+SELECT api_tokens.id, api_tokens.name, users.name AS created_by, api_tokens.created_at
+FROM api_tokens JOIN users ON users.id = api_tokens.user_id
+WHERE api_tokens.tenant_id = $1 AND (api_tokens.user_id = $2 OR $3::boolean)
+ORDER BY lower(api_tokens.name), api_tokens.id
+`
+
+type ListApiTokensParams struct {
+	TenantID uuid.UUID
+	UserID   uuid.UUID
+	OfAll    bool
+}
+
+type ListApiTokensRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListApiTokens(ctx context.Context, arg ListApiTokensParams) ([]ListApiTokensRow, error) {
+	rows, err := q.db.Query(ctx, listApiTokens, arg.TenantID, arg.UserID, arg.OfAll)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListApiTokensRow
+	for rows.Next() {
+		var i ListApiTokensRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.CreatedBy,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1199,6 +1345,31 @@ type RestorePageParams struct {
 func (q *Queries) RestorePage(ctx context.Context, arg RestorePageParams) error {
 	_, err := q.db.Exec(ctx, restorePage, arg.At, arg.PageID)
 	return err
+}
+
+const revokeApiToken = `-- name: RevokeApiToken :execrows
+DELETE FROM api_tokens
+WHERE tenant_id = $1 AND id = $2 AND (user_id = $3 OR $4::boolean)
+`
+
+type RevokeApiTokenParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	OfAll    bool
+}
+
+func (q *Queries) RevokeApiToken(ctx context.Context, arg RevokeApiTokenParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeApiToken,
+		arg.TenantID,
+		arg.ID,
+		arg.UserID,
+		arg.OfAll,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveFollowedPages = `-- name: SaveFollowedPages :exec

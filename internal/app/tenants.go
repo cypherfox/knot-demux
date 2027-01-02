@@ -36,7 +36,11 @@ func (s *apiServer) asUser(ctx context.Context, do func(q *db.Queries, me caller
 		if err := q.EnterUser(ctx, db.EnterUserParams{UserID: me.user.ID, VerifiedEmail: me.verifiedEmail()}); err != nil {
 			return err
 		}
-		if err := q.EnterOwnTenants(ctx, me.user.ID); err != nil {
+		if me.byToken() {
+			if err := q.EnterOneTenant(ctx, db.EnterOneTenantParams{UserID: me.user.ID, TenantID: me.onlyTenant}); err != nil {
+				return err
+			}
+		} else if err := q.EnterOwnTenants(ctx, me.user.ID); err != nil {
 			return err
 		}
 		return do(q, me)
@@ -47,6 +51,9 @@ func (s *apiServer) asUser(ctx context.Context, do func(q *db.Queries, me caller
 // same answer as for a tenant that doesn't exist.
 func (s *apiServer) asMember(ctx context.Context, id uuid.UUID, do func(q *db.Queries, me caller, tenant db.GetTenantRow) error) error {
 	return s.asUser(ctx, func(q *db.Queries, me caller) error {
+		if me.byToken() && id != me.onlyTenant {
+			return errNoTenant
+		}
 		tenant, err := q.GetTenant(ctx, db.GetTenantParams{ID: id, UserID: me.user.ID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNoTenant

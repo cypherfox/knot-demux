@@ -21,7 +21,7 @@ const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 
 
 func routes(cfg Config, pool *pgxpool.Pool, secrets *secret.Box, assets fs.FS, hook http.Handler, log *slog.Logger) http.Handler {
 	queries := db.New(pool)
-	login := newLogin(cfg, queries, log)
+	login := newLogin(cfg, pool, queries, log)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok\n"))

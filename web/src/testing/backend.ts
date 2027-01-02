@@ -25,6 +25,7 @@ export function startBackend() {
     'GET /session': () => json(200, { user: alice, csrf_token: 'csrf-1' }),
     'GET /tenants': () => json(200, []),
     'GET /invitations': () => json(200, []),
+    'GET /tenants/t-docs/tokens': () => json(200, []),
   }
   vi.stubGlobal('fetch', async (request: Request) => {
     lastRequest = request.clone()

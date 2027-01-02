@@ -2,7 +2,7 @@
 
 Distributes the page update events of a [Knot](https://github.com/opendefensecloud/knot) instance to the receivers that its tenants register.
 
-The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others, register sinks and choose the Knot pages that each sink follows. Demux forwards the events of these pages. A page can be followed alone or with its subpages. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
+The project is in its first stage: users can log in through an OIDC identity provider, create tenants, invite others, register sinks and choose the Knot pages that each sink follows. Demux forwards the events of these pages. A page can be followed alone or with its subpages. Scripts can manage sinks through the API. The [specification](https://github.com/cypherfox/knot-demux/issues/2) describes where it is going, and [GLOSSARY.md](GLOSSARY.md) explains the terms.
 
 ## Development
 
@@ -54,6 +54,23 @@ Knot sends its events to demux through its change event hook. Set these variable
 Demux passes events on unchanged, in Knot's own protocol, once per URL and token. An event is forwarded only while the member who added the subscription can see the page in Knot. After a member loses access, events can go on for up to 5 minutes. If Knot's API is unreachable, the last known access counts for one hour.
 
 Delivery is at most once: events are lost while a receiver is not connected. Every replica of demux connects to every receiver.
+
+### Managing sinks by script
+
+A member creates an API token on the page of the tenant, which also shows the address to use. Add a sink, let it follow a page with its subpages, and delete it:
+
+```sh
+sinks=https://demux.example.com/api/tenants/<tenant ID>/sinks
+call() { curl -sS --fail-with-body -H "Authorization: Bearer $DEMUX_API_TOKEN" -H "Content-Type: application/json" "$@"; }
+
+sink=$(call "$sinks" -d '{"name": "Search index", "type": "knot-websocket", "url": "wss://hooks.example.com/knot", "token": "s3cret"}' | jq -r .id)
+call -X PATCH "$sinks/$sink/subscriptions" -d '{"set": [{"page_id": "<page ID in Knot>", "subtree": true}]}'
+call -X DELETE "$sinks/$sink"
+```
+
+[api/openapi.yaml](api/openapi.yaml) describes all operations. Those that list `apiToken` accept one.
+
+An API token acts for the member who created it, in this tenant only, and can manage nothing but sinks and their subscriptions. Subscriptions added with it depend on that member's Knot key. It has no expiry date. It stops working when the member or an admin revokes it, when the member leaves the tenant, and when demux refuses the member's login because the required claim is missing.
 
 ### Addresses of sinks
 

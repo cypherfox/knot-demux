@@ -19,6 +19,7 @@ import {
 } from '../client'
 import ConfirmButton from '../components/ConfirmButton.vue'
 import SinkSection from '../components/SinkSection.vue'
+import TokenSection from '../components/TokenSection.vue'
 import { session, tenants } from '../store'
 
 const props = defineProps<{ id: string }>()
@@ -159,6 +160,8 @@ const me = computed(() => members.value.find((m) => m.user_id === session.value?
         <button class="button-primary">Invite</button>
       </form>
     </section>
+
+    <TokenSection :tenant-id="tenant.id" />
 
     <section class="mt-10 flex flex-wrap gap-3 border-t border-slate-200 pt-6">
       <ConfirmButton

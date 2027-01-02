@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
 	"github.com/cypherfox/knot-demux/internal/db"
@@ -25,7 +27,8 @@ import (
 
 const (
 	// sessionLifetime also limits how long someone who lost the required
-	// group or role at the identity provider can go on.
+	// group or role at the identity provider can go on in the browser. Their
+	// API tokens work until a login is refused or an admin removes them.
 	sessionLifetime = 8 * time.Hour
 	loginLifetime   = 10 * time.Minute
 	idpTimeout      = 10 * time.Second
@@ -44,6 +47,7 @@ type login struct {
 	home     string // public URL with a trailing slash
 	secure   bool
 	now      func() time.Time
+	pool     *pgxpool.Pool
 	queries  *db.Queries
 	log      *slog.Logger
 	client   *http.Client
@@ -65,7 +69,7 @@ type attempt struct {
 	Verifier string
 }
 
-func newLogin(cfg Config, queries *db.Queries, log *slog.Logger) *login {
+func newLogin(cfg Config, pool *pgxpool.Pool, queries *db.Queries, log *slog.Logger) *login {
 	now := cfg.Now
 	if now == nil {
 		now = time.Now
@@ -75,6 +79,7 @@ func newLogin(cfg Config, queries *db.Queries, log *slog.Logger) *login {
 		home:    cfg.PublicURL + "/",
 		secure:  strings.HasPrefix(cfg.PublicURL, "https://"),
 		now:     now,
+		pool:    pool,
 		queries: queries,
 		log:     log,
 		client:  &http.Client{Timeout: idpTimeout},
@@ -164,9 +169,7 @@ func (l *login) finish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !l.allowed(who) {
-		if err := l.queries.DeleteUserSessions(r.Context(), db.DeleteUserSessionsParams{
-			Issuer: who.issuer, Subject: who.subject,
-		}); err != nil {
+		if err := l.endAccess(r.Context(), who); err != nil {
 			l.fail(w, r, errUnavailable, err)
 			return
 		}
@@ -281,6 +284,30 @@ func (l *login) createSession(ctx context.Context, who identity) (token string, 
 	token = rand.Text()
 	return token, l.queries.CreateSession(ctx, db.CreateSessionParams{
 		TokenHash: hashToken(token), UserID: user, ExpiresAt: l.now().Add(sessionLifetime),
+	})
+}
+
+// endAccess ends all sessions of a user and deletes their API tokens.
+func (l *login) endAccess(ctx context.Context, who identity) error {
+	return pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
+		q := l.queries.WithTx(tx)
+		if err := q.DeleteUserSessions(ctx, db.DeleteUserSessionsParams{Issuer: who.issuer, Subject: who.subject}); err != nil {
+			return err
+		}
+		user, err := q.FindUser(ctx, db.FindUserParams{Issuer: who.issuer, Subject: who.subject})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.EnterUser(ctx, db.EnterUserParams{UserID: user}); err != nil {
+			return err
+		}
+		if err := q.EnterOwnTenants(ctx, user); err != nil {
+			return err
+		}
+		return q.DeleteUserTokens(ctx, user)
 	})
 }
 
