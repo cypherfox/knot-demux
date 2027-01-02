@@ -25,3 +25,20 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 true
 {{- end -}}
 {{- end -}}
+
+{{/* The volume source of the private CA. Empty if there is none. */}}
+{{- define "knot-demux.trustedCA" -}}
+{{- with .Values.trustedCA -}}
+{{- if and .configMapName .secretName -}}
+{{- fail "set only one of trustedCA.configMapName and trustedCA.secretName" -}}
+{{- else if .configMapName -}}
+configMap:
+  name: {{ .configMapName }}
+  items: [{ key: {{ .key | quote }}, path: ca.crt }]
+{{- else if .secretName -}}
+secret:
+  secretName: {{ .secretName }}
+  items: [{ key: {{ .key | quote }}, path: ca.crt }]
+{{- end -}}
+{{- end -}}
+{{- end -}}

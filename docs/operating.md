@@ -8,7 +8,7 @@ Demux receives the page events of one Knot instance and passes them on to the re
 - A Postgres database. The harness tests demux with Postgres 18.
 - An OIDC identity provider
 - A Knot instance with the change event hook, and permission to change its settings
-- An ingress controller, and publicly trusted certificates for demux, the identity provider and Knot. Demux doesn't accept certificates of a private CA, and the chart has no setting to add one.
+- An ingress controller, and certificates for demux, the identity provider and Knot. If a private CA signed them, see [Private CA](#private-ca).
 
 ## Installing
 
@@ -147,12 +147,34 @@ The chart sets these environment variables. Those without a chart value are fixe
 | `DEMUX_MAX_SUBSCRIPTIONS_PER_SINK` | `limits.subscriptionsPerSink` | How many pages a sink may follow, 500 by default. A page with its subpages counts as one. |
 | `DEMUX_ENCRYPTION_KEY` | `encryption.key` | Required. Encrypts the tokens of sinks and the Knot keys of users in the database. 32 bytes in base64, for example from `openssl rand -base64 32`. All replicas need the same key. Keep a copy: without it, stored tokens and keys cannot be read any more. |
 | `DEMUX_ALLOWED_RECEIVERS` | `allowedReceivers` | Exceptions from the [address rules](#addresses-of-sinks), separated by commas or spaces. |
+| `SSL_CERT_DIR` | `trustedCA` | Directory with certificates of a [private CA](#private-ca). |
 | `DEMUX_ADDR` | – | Listen address, `:8080` by default. |
 | `DEMUX_METRICS_ADDR` | – | Listen address of the [metrics](#metrics), `:9090` by default. |
 
 Each secret can also come from an existing Kubernetes Secret, as above. The comments in [values.yaml](../deploy/helm/knot-demux/values.yaml) describe these and the other values of the chart.
 
 The required claim can be a string, a list, or an object whose keys are the values, as Zitadel sends roles. It must be at the top level of the token. Demux checks it at login, and a login lasts 8 hours. Someone who loses the claim can therefore go on for up to 8 hours in the browser. Their API tokens work until they try to log in again, an admin revokes them, or they are removed from the tenant.
+
+## Private CA
+
+Demux trusts the public certificate authorities. If a private one signed the certificate of your identity provider, of Knot or of a receiver, store its certificate next to demux:
+
+```sh
+kubectl -n demux create configmap private-ca --from-file=ca.crt
+```
+
+Then name it in `values.yaml`:
+
+```yaml
+trustedCA:
+  configMapName: private-ca
+```
+
+`ca.crt` must be in PEM format and can contain several certificates. Use `secretName` instead for a Secret, and `key` if the file has another name. The public authorities stay trusted. Demux reads the file only once, so restart it after a change: `kubectl -n demux rollout restart deployment demux-knot-demux`.
+
+If the log output says "certificate signed by unknown authority", the CA is missing or is the wrong one.
+
+This setting covers only demux's own connections. Knot still accepts `wss://` only with a publicly trusted certificate, so [connect it](#connecting-knot) by the internal address.
 
 ## Addresses of sinks
 

@@ -19,3 +19,6 @@ encryption:
   key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
 # The receiver in e2e/tests/forwarding.spec.ts.
 allowedReceivers: [receiver]
+# Has signed the certificate of that receiver.
+trustedCA:
+  configMapName: private-ca
