@@ -428,7 +428,8 @@ func TestOutsidersGet404ForEverythingInATenant(t *testing.T) {
 	inv := alice.invite(docs, "bob@example.com")
 	sink := alice.addSink(docs, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
 	mallory.createTenant("own")
-	ids := strings.NewReplacer("{tenant_id}", docs.ID, "{user_id}", alice.User.ID, "{invitation_id}", inv.ID, "{sink_id}", sink.ID)
+	ids := strings.NewReplacer("{tenant_id}", docs.ID, "{user_id}", alice.User.ID, "{invitation_id}", inv.ID, "{sink_id}", sink.ID,
+		"{token_id}", alice.createToken(docs, "CI").ID)
 
 	tested := 0
 	for path, item := range doc.Paths {
@@ -467,6 +468,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	d.showPages()
 	for p, tn := range map[*person]tenant{alice: docs, mallory: own} {
 		s := p.addSink(tn, `{"name": "s", "type": "knot-websocket", "url": "wss://hooks.example.com"}`)
+		p.createToken(tn, "CI")
 		p.useKey(aliceKey)
 		p.call(200, "PATCH", "/tenants/"+tn.ID+"/sinks/"+s.ID+"/subscriptions", set(handbook, true))
 	}
@@ -478,7 +480,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations", "sinks", "subscriptions"} {
+	for _, table := range []string{"tenants", "memberships", "invitations", "tenant_creations", "sinks", "subscriptions", "api_tokens"} {
 		for who, want := range map[string]int64{"": 0, mallory.User.ID: 1} {
 			scope := "{}"
 			if who != "" {
@@ -510,6 +512,7 @@ func TestRowLevelSecurityHidesOtherTenants(t *testing.T) {
 		"INSERT INTO memberships (tenant_id, user_id, role) VALUES ('" + docs.ID + "', '" + mallory.User.ID + "', 'admin')",
 		"INSERT INTO invitations (tenant_id, email, expires_at) VALUES ('" + docs.ID + "', 'mallory@example.com', now())",
 		"INSERT INTO sinks (id, tenant_id, name, type, url) VALUES (gen_random_uuid(), '" + docs.ID + "', 'x', 'knot-websocket', 'wss://x/')",
+		"INSERT INTO api_tokens (tenant_id, user_id, name, token_hash) VALUES ('" + docs.ID + "', '" + alice.User.ID + "', 'x', 'x')",
 		"UPDATE memberships SET tenant_id = '" + docs.ID + "'",
 	} {
 		tx, err := conn.Begin(t.Context())

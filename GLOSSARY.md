@@ -20,6 +20,10 @@ _Avoid_: Owner
 **Invitation**:
 An **Admin**'s offer to the holder of an email address to become a **Member** of a **Tenant**.
 
+**API Token**:
+A secret with which a script manages the **Sinks** of one **Tenant** on behalf of the **Member** who created it. Not to be confused with a **Sink**'s token, which its receiver checks.
+_Avoid_: API key, access token
+
 ### Forwarding
 
 **Upstream**:

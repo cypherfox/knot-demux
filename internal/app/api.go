@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -44,12 +45,17 @@ func (e *apiError) Error() string { return e.message }
 
 const maxRequestBody = 1 << 20
 
-// caller is the logged-in user of an API request.
+// caller is the user of an API request, who is logged in or has created the API
+// token that it presents.
 type caller struct {
 	user      db.GetSessionUserRow
-	tokenHash []byte
+	tokenHash []byte // of the session
 	csrfToken string
+	// onlyTenant is the tenant of the API token, or zero for a session.
+	onlyTenant uuid.UUID
 }
+
+func (c caller) byToken() bool { return c.onlyTenant != uuid.Nil }
 
 type callerKey struct{}
 
@@ -62,7 +68,7 @@ func (s *apiServer) handler() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
-	strict := api.NewStrictHandlerWithOptions(s, nil, api.StrictHTTPServerOptions{
+	strict := api.NewStrictHandlerWithOptions(s, []api.StrictMiddlewareFunc{limitTokens}, api.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: badRequest,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
 			var known *apiError
@@ -87,6 +93,19 @@ func badRequest(w http.ResponseWriter, _ *http.Request, err error) {
 func (s *apiServer) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if token, ok := bearerToken(r); ok {
+			c, err := s.tokenCaller(r.Context(), token)
+			if errors.Is(err, errBadToken) {
+				writeError(w, errBadToken.status, errBadToken.message)
+				return
+			}
+			if err != nil {
+				s.internalError(w, err)
+				return
+			}
+			serveAs(next, w, r, c)
+			return
+		}
 		cookie, err := r.Cookie(s.login.cookieName("session"))
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "log in first")
@@ -109,9 +128,13 @@ func (s *apiServer) authenticate(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "the X-CSRF-Token header is missing or wrong")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
+		serveAs(next, w, r, c)
 	})
+}
+
+func serveAs(next http.Handler, w http.ResponseWriter, r *http.Request, c caller) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBody)
+	next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, c)))
 }
 
 // csrfToken derives the token from the session's, so it needs no storage, and

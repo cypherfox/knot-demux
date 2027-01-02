@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, ChangeSubscriptionsData, ChangeSubscriptionsErrors, ChangeSubscriptionsResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteKnotKeyData, DeleteKnotKeyErrors, DeleteKnotKeyResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetKnotKeyData, GetKnotKeyErrors, GetKnotKeyResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListPagesData, ListPagesErrors, ListPagesResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListSubscriptionsData, ListSubscriptionsErrors, ListSubscriptionsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, SetKnotKeyData, SetKnotKeyErrors, SetKnotKeyResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
+import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, ChangeSubscriptionsData, ChangeSubscriptionsErrors, ChangeSubscriptionsResponses, CreateApiTokenData, CreateApiTokenErrors, CreateApiTokenResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteKnotKeyData, DeleteKnotKeyErrors, DeleteKnotKeyResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetKnotKeyData, GetKnotKeyErrors, GetKnotKeyResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListApiTokensData, ListApiTokensErrors, ListApiTokensResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListPagesData, ListPagesErrors, ListPagesResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListSubscriptionsData, ListSubscriptionsErrors, ListSubscriptionsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RevokeApiTokenData, RevokeApiTokenErrors, RevokeApiTokenResponses, SetKnotKeyData, SetKnotKeyErrors, SetKnotKeyResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -187,6 +187,49 @@ export const withdrawInvitation = <ThrowOnError extends boolean = false>(options
 });
 
 /**
+ * List your API tokens for a tenant, or those of all members if you are an admin
+ */
+export const listApiTokens = <ThrowOnError extends boolean = false>(options: Options<ListApiTokensData, ThrowOnError>): RequestResult<ListApiTokensResponses, ListApiTokensErrors, ThrowOnError> => (options.client ?? client).get<ListApiTokensResponses, ListApiTokensErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/tokens',
+    ...options
+});
+
+/**
+ * Create an API token that acts for you in this tenant
+ */
+export const createApiToken = <ThrowOnError extends boolean = false>(options: Options<CreateApiTokenData, ThrowOnError>): RequestResult<CreateApiTokenResponses, CreateApiTokenErrors, ThrowOnError> => (options.client ?? client).post<CreateApiTokenResponses, CreateApiTokenErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/tokens',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Revoke one of your API tokens, or that of any member if you are an admin
+ */
+export const revokeApiToken = <ThrowOnError extends boolean = false>(options: Options<RevokeApiTokenData, ThrowOnError>): RequestResult<RevokeApiTokenResponses, RevokeApiTokenErrors, ThrowOnError> => (options.client ?? client).delete<RevokeApiTokenResponses, RevokeApiTokenErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/tokens/{token_id}',
+    ...options
+});
+
+/**
  * List the sinks of a tenant
  */
 export const listSinks = <ThrowOnError extends boolean = false>(options: Options<ListSinksData, ThrowOnError>): RequestResult<ListSinksResponses, ListSinksErrors, ThrowOnError> => (options.client ?? client).get<ListSinksResponses, ListSinksErrors, ThrowOnError>({
@@ -194,7 +237,7 @@ export const listSinks = <ThrowOnError extends boolean = false>(options: Options
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks',
     ...options
 });
@@ -207,7 +250,7 @@ export const createSink = <ThrowOnError extends boolean = false>(options: Option
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks',
     ...options,
     headers: {
@@ -224,7 +267,7 @@ export const deleteSink = <ThrowOnError extends boolean = false>(options: Option
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks/{sink_id}',
     ...options
 });
@@ -237,7 +280,7 @@ export const getSink = <ThrowOnError extends boolean = false>(options: Options<G
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks/{sink_id}',
     ...options
 });
@@ -250,7 +293,7 @@ export const changeSink = <ThrowOnError extends boolean = false>(options: Option
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks/{sink_id}',
     ...options,
     headers: {
@@ -267,7 +310,7 @@ export const listSubscriptions = <ThrowOnError extends boolean = false>(options:
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions',
     ...options
 });
@@ -280,7 +323,7 @@ export const changeSubscriptions = <ThrowOnError extends boolean = false>(option
             in: 'cookie',
             name: '__Host-demux_session',
             type: 'apiKey'
-        }],
+        }, { scheme: 'bearer', type: 'http' }],
     url: '/tenants/{tenant_id}/sinks/{sink_id}/subscriptions',
     ...options,
     headers: {

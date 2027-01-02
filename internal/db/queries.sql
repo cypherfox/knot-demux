@@ -34,6 +34,39 @@ SELECT set_config('demux.user_id', sqlc.arg(user_id)::uuid::text, true),
 SELECT set_config('demux.tenant_ids', coalesce(array_agg(tenant_id), '{}')::text, true)
 FROM memberships WHERE user_id = $1;
 
+-- name: EnterOneTenant :exec
+-- EnterOwnTenants for an API token, which works in one tenant only.
+SELECT set_config('demux.tenant_ids', coalesce(array_agg(tenant_id), '{}')::text, true)
+FROM memberships WHERE user_id = $1 AND tenant_id = $2;
+
+-- name: EnterToken :exec
+-- Lets the next query find the API token that a request presents.
+SELECT set_config('demux.api_token', encode(sqlc.arg(token_hash)::bytea, 'hex'), true);
+
+-- name: GetTokenUser :one
+SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id
+FROM api_tokens JOIN users ON users.id = api_tokens.user_id
+WHERE api_tokens.token_hash = $1;
+
+-- name: FindUser :one
+SELECT id FROM users WHERE issuer = $1 AND subject = $2;
+
+-- name: DeleteUserTokens :exec
+DELETE FROM api_tokens WHERE user_id = $1;
+
+-- name: CreateApiToken :one
+INSERT INTO api_tokens (tenant_id, user_id, name, token_hash) VALUES ($1, $2, $3, $4) RETURNING id;
+
+-- name: ListApiTokens :many
+SELECT api_tokens.id, api_tokens.name, users.name AS created_by, api_tokens.created_at
+FROM api_tokens JOIN users ON users.id = api_tokens.user_id
+WHERE api_tokens.tenant_id = $1 AND (api_tokens.user_id = $2 OR sqlc.arg(of_all)::boolean)
+ORDER BY lower(api_tokens.name), api_tokens.id;
+
+-- name: RevokeApiToken :execrows
+DELETE FROM api_tokens
+WHERE tenant_id = $1 AND id = $2 AND (user_id = $3 OR sqlc.arg(of_all)::boolean);
+
 -- name: EnterTenant :exec
 -- Adds a tenant that the user is about to join. Check first that they may.
 SELECT set_config('demux.tenant_ids', array_append(current_tenant_ids(), sqlc.arg(tenant_id)::uuid)::text, true);

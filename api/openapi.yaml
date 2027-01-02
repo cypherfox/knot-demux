@@ -6,6 +6,15 @@ info:
     Browsers authenticate with a session cookie, which the login at
     /auth/login sets. Requests that change something must repeat the session's
     CSRF token in the X-CSRF-Token header.
+
+
+    Scripts authenticate with an API token instead, which a member creates on
+    the page of the tenant: `Authorization: Bearer demux_...`. They need no CSRF
+    token. An API token acts for the member who created it, in this tenant only,
+    and is accepted only by the operations that list `apiToken`. Others answer
+    403. To add a sink, send `POST /tenants/{tenant_id}/sinks`, and to delete it,
+    `DELETE /tenants/{tenant_id}/sinks/{sink_id}` with the `id` from the first
+    answer.
 servers:
   - url: /api
 security:
@@ -185,12 +194,60 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/tokens:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: listApiTokens
+      summary: List your API tokens for a tenant, or those of all members if you are an admin
+      responses:
+        "200":
+          description: The tokens by name, without the tokens themselves
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApiToken" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createApiToken
+      summary: Create an API token that acts for you in this tenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewApiToken" }
+      responses:
+        "201":
+          description: The new token. This is the only time it is shown.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedApiToken" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/tokens/{token_id}:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+      - { $ref: "#/components/parameters/token_id" }
+    delete:
+      operationId: revokeApiToken
+      summary: Revoke one of your API tokens, or that of any member if you are an admin
+      responses:
+        "204":
+          description: The token no longer works
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /tenants/{tenant_id}/sinks:
     parameters:
       - { $ref: "#/components/parameters/tenant_id" }
     get:
       operationId: listSinks
       summary: List the sinks of a tenant
+      security: [{ session: [] }, { apiToken: [] }]
       responses:
         "200":
           description: The sinks by name
@@ -204,6 +261,7 @@ paths:
     post:
       operationId: createSink
       summary: Add a sink
+      security: [{ session: [] }, { apiToken: [] }]
       requestBody:
         required: true
         content:
@@ -227,6 +285,7 @@ paths:
     get:
       operationId: getSink
       summary: Show a sink
+      security: [{ session: [] }, { apiToken: [] }]
       responses:
         "200":
           description: The sink
@@ -238,6 +297,7 @@ paths:
     patch:
       operationId: changeSink
       summary: Change a sink
+      security: [{ session: [] }, { apiToken: [] }]
       requestBody:
         required: true
         content:
@@ -256,6 +316,7 @@ paths:
     delete:
       operationId: deleteSink
       summary: Delete a sink
+      security: [{ session: [] }, { apiToken: [] }]
       responses:
         "204":
           description: The sink is gone
@@ -269,6 +330,7 @@ paths:
     get:
       operationId: listSubscriptions
       summary: List the pages a sink follows
+      security: [{ session: [] }, { apiToken: [] }]
       responses:
         "200":
           description: The subscriptions, oldest first
@@ -280,6 +342,7 @@ paths:
     patch:
       operationId: changeSubscriptions
       summary: Add, change and remove subscriptions. Either all changes are made or none.
+      security: [{ session: [] }, { apiToken: [] }]
       requestBody:
         required: true
         content:
@@ -394,12 +457,16 @@ components:
     tenant_id: { name: tenant_id, in: path, required: true, schema: { type: string, format: uuid } }
     user_id: { name: user_id, in: path, required: true, schema: { type: string, format: uuid } }
     invitation_id: { name: invitation_id, in: path, required: true, schema: { type: string, format: uuid } }
+    token_id: { name: token_id, in: path, required: true, schema: { type: string, format: uuid } }
     sink_id: { name: sink_id, in: path, required: true, schema: { type: string, format: uuid } }
   securitySchemes:
     session:
       type: apiKey
       in: cookie
       name: __Host-demux_session
+    apiToken:
+      type: http
+      scheme: bearer
   responses:
     Error:
       description: The request was refused
@@ -520,6 +587,31 @@ components:
           type: string
           format: date-time
           description: When an event was last sent because of this sink.
+    ApiToken:
+      type: object
+      required: [id, name, created_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_by:
+          type: string
+          description: The name of the member for whom it acts.
+        created_at: { type: string, format: date-time }
+    NewApiToken:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Says what the token is for.
+    CreatedApiToken:
+      type: object
+      required: [id, token]
+      properties:
+        id: { type: string, format: uuid }
+        token: { type: string }
     NewSink:
       type: object
       required: [name, type, url]

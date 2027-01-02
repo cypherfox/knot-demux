@@ -243,8 +243,8 @@ func TestPagesNobodyFollowsAreForgotten(t *testing.T) {
 	})
 }
 
+// Not parallel, because other tests would slow down what it measures.
 func TestLargeTreesAreSavedQuickly(t *testing.T) {
-	t.Parallel()
 	d, alice, _, docs := startForwarding(t)
 	pages := [][2]string{{handbook, ""}, {area, ""}}
 	id := func(i int) string { return fmt.Sprintf("20000000-0000-4000-8000-%012d", i) }
@@ -268,12 +268,24 @@ func TestLargeTreesAreSavedQuickly(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close(context.Background()) }()
-	if _, err := db.Exec(t.Context(), "ALTER TABLE followed_pages SET (autovacuum_enabled = off)"); err != nil {
-		t.Fatal(err)
+	for _, sql := range []string{"ALTER TABLE followed_pages SET (autovacuum_enabled = off)", "SELECT set_config('demux.forwarder', 'on', false)"} {
+		if _, err := db.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for range 8 {
 		d.ahead.Add(int64(6 * time.Minute))
-		time.Sleep(700 * time.Millisecond)
+		due := d.idp.Now()
+		eventually(t, func() string {
+			var saved bool
+			if err := db.QueryRow(t.Context(), "SELECT asked_at >= $1 FROM page_lists WHERE user_id = $2", due, alice.User.ID).Scan(&saved); err != nil {
+				return err.Error()
+			}
+			if !saved {
+				return "the pages are not saved in time"
+			}
+			return ""
+		})
 	}
 	d.settle(conn, r, id(19_999))
 	began := time.Now()

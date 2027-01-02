@@ -11,6 +11,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type ApiToken struct {
+	ID        uuid.UUID
+	TenantID  uuid.UUID
+	UserID    uuid.UUID
+	Name      string
+	TokenHash []byte
+	CreatedAt time.Time
+}
+
 type FollowedPage struct {
 	UserID     uuid.UUID
 	RootID     uuid.UUID

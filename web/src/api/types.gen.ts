@@ -108,6 +108,28 @@ export type SinkStatus = {
     last_delivery_at?: string;
 };
 
+export type ApiToken = {
+    id: string;
+    name: string;
+    /**
+     * The name of the member for whom it acts.
+     */
+    created_by: string;
+    created_at: string;
+};
+
+export type NewApiToken = {
+    /**
+     * Says what the token is for.
+     */
+    name: string;
+};
+
+export type CreatedApiToken = {
+    id: string;
+    token: string;
+};
+
 export type NewSink = {
     name: string;
     type: SinkType;
@@ -225,6 +247,8 @@ export type TenantId = string;
 export type UserId = string;
 
 export type InvitationId = string;
+
+export type TokenId = string;
 
 export type SinkId = string;
 
@@ -638,6 +662,112 @@ export type WithdrawInvitationResponses = {
 };
 
 export type WithdrawInvitationResponse = WithdrawInvitationResponses[keyof WithdrawInvitationResponses];
+
+export type ListApiTokensData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/tokens';
+};
+
+export type ListApiTokensErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListApiTokensError = ListApiTokensErrors[keyof ListApiTokensErrors];
+
+export type ListApiTokensResponses = {
+    /**
+     * The tokens by name, without the tokens themselves
+     */
+    200: Array<ApiToken>;
+};
+
+export type ListApiTokensResponse = ListApiTokensResponses[keyof ListApiTokensResponses];
+
+export type CreateApiTokenData = {
+    body: NewApiToken;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/tokens';
+};
+
+export type CreateApiTokenErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type CreateApiTokenError = CreateApiTokenErrors[keyof CreateApiTokenErrors];
+
+export type CreateApiTokenResponses = {
+    /**
+     * The new token. This is the only time it is shown.
+     */
+    201: CreatedApiToken;
+};
+
+export type CreateApiTokenResponse = CreateApiTokenResponses[keyof CreateApiTokenResponses];
+
+export type RevokeApiTokenData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+        token_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/tokens/{token_id}';
+};
+
+export type RevokeApiTokenErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type RevokeApiTokenError = RevokeApiTokenErrors[keyof RevokeApiTokenErrors];
+
+export type RevokeApiTokenResponses = {
+    /**
+     * The token no longer works
+     */
+    204: void;
+};
+
+export type RevokeApiTokenResponse = RevokeApiTokenResponses[keyof RevokeApiTokenResponses];
 
 export type ListSinksData = {
     body?: never;
