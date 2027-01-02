@@ -449,7 +449,7 @@ func TestOutsidersGet404ForEverythingInATenant(t *testing.T) {
 			tested++
 		}
 	}
-	if tested < 15 {
+	if tested < 20 {
 		t.Errorf("only %d operations tested", tested)
 	}
 	if got := alice.members(docs); got != "alice admin" {

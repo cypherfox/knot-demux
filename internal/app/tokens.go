@@ -64,6 +64,7 @@ func (s *apiServer) tokenCaller(ctx context.Context, token string) (caller, erro
 	return caller{
 		user:       db.GetSessionUserRow{ID: row.ID, Name: row.Name, Email: row.Email, EmailVerified: row.EmailVerified},
 		onlyTenant: row.TenantID,
+		tokenName:  row.TokenName,
 	}, err
 }
 
@@ -94,7 +95,10 @@ func (s *apiServer) CreateApiToken(ctx context.Context, r api.CreateApiTokenRequ
 		id, err = q.CreateApiToken(ctx, db.CreateApiTokenParams{
 			TenantID: r.TenantId, UserID: me.user.ID, Name: name, TokenHash: hashToken(token),
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.TokenCreated, db.RecordParams{Object: text(name)})
 	})
 	return api.CreateApiToken201JSONResponse{Id: id, Token: token}, err
 }
@@ -102,13 +106,16 @@ func (s *apiServer) CreateApiToken(ctx context.Context, r api.CreateApiTokenRequ
 // RevokeApiToken implements api.StrictServerInterface.
 func (s *apiServer) RevokeApiToken(ctx context.Context, r api.RevokeApiTokenRequestObject) (api.RevokeApiTokenResponseObject, error) {
 	err := s.asMember(ctx, r.TenantId, func(q *db.Queries, me caller, tenant db.GetTenantRow) error {
-		n, err := q.RevokeApiToken(ctx, db.RevokeApiTokenParams{
+		name, err := q.RevokeApiToken(ctx, db.RevokeApiTokenParams{
 			TenantID: r.TenantId, ID: r.TokenId, UserID: me.user.ID, OfAll: tenant.Role == string(api.RoleAdmin),
 		})
-		if err == nil && n == 0 {
-			err = errNoToken
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoToken
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.TokenRevoked, db.RecordParams{Object: text(name)})
 	})
 	return api.RevokeApiToken204Response{}, err
 }

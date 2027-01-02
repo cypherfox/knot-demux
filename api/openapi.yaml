@@ -241,6 +241,46 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/access:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: checkAccess
+      summary: Check which members can see the followed pages in Knot, as an admin
+      description: >-
+        Asks Knot with the key of each member. Of a page that is followed with
+        its subpages, only the page itself is checked. Archived pages are left
+        out, as Knot shows them to nobody.
+      responses:
+        "200":
+          description: The members by name, or none if no pages are followed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AccessReport" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /tenants/{tenant_id}/audit-log:
+    parameters:
+      - { $ref: "#/components/parameters/tenant_id" }
+    get:
+      operationId: listAuditLog
+      summary: List who changed what in the last 90 days, as an admin
+      parameters:
+        - name: before
+          in: query
+          description: Continue with entries that are older than the one with this ID.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Up to 100 entries, the latest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditLog" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /tenants/{tenant_id}/sinks:
     parameters:
       - { $ref: "#/components/parameters/tenant_id" }
@@ -708,12 +748,103 @@ components:
         subscriptions:
           type: array
           items: { $ref: "#/components/schemas/Subscription" }
-        titles:
+        titles: { $ref: "#/components/schemas/Titles" }
+    Titles:
+      type: string
+      description: >-
+        Whether Knot could be asked for titles. Without an accepted key, all
+        titles are left out.
+      enum: [shown, no_key, key_rejected, unavailable]
+    PageRef:
+      type: object
+      required: [page_id]
+      properties:
+        page_id: { type: string, format: uuid }
+        title:
           type: string
-          description: >-
-            Whether Knot could be asked for titles. Without an accepted key, all
-            titles are left out.
-          enum: [shown, no_key, key_rejected, unavailable]
+          description: Left out if you can't see the page in Knot.
+        icon: { type: string }
+    AccessReport:
+      type: object
+      required: [members, titles]
+      properties:
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/MemberAccess" }
+        titles: { $ref: "#/components/schemas/Titles" }
+    MemberAccess:
+      type: object
+      required: [user_id, name, state, hidden_pages]
+      properties:
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        state:
+          type: string
+          description: Whether the member's access could be checked, and if not, why.
+          enum: [checked, no_key, key_rejected, unavailable]
+        hidden_pages:
+          type: array
+          description: The followed pages that the member can't see. Empty if that could not be checked.
+          items: { $ref: "#/components/schemas/PageRef" }
+    AuditLog:
+      type: object
+      required: [entries, more, titles]
+      properties:
+        entries:
+          type: array
+          items: { $ref: "#/components/schemas/AuditEntry" }
+        more:
+          type: boolean
+          description: Whether there are older entries.
+        titles: { $ref: "#/components/schemas/Titles" }
+    AuditEntry:
+      type: object
+      required: [id, at, user, action]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        user:
+          type: string
+          description: The name of the user who did it.
+        api_token:
+          type: string
+          description: The name of the API token that was used for it, if any.
+        action:
+          type: string
+          enum:
+            - tenant_created
+            - sink_created
+            - sink_changed
+            - sink_deleted
+            - page_followed
+            - page_changed
+            - page_taken_over
+            - page_removed
+            - member_invited
+            - invitation_withdrawn
+            - invitation_declined
+            - member_joined
+            - member_left
+            - member_removed
+            - role_changed
+            - token_created
+            - token_revoked
+            - token_revoked_at_login
+        object:
+          type: string
+          description: The name of the sink, member or API token, or the invited email address.
+        old_name:
+          type: string
+          description: The earlier name, if a sink was renamed.
+        changed:
+          type: array
+          description: What was changed about a sink.
+          items: { type: string, enum: [name, url, token] }
+        page: { $ref: "#/components/schemas/PageRef" }
+        subtree:
+          type: boolean
+          description: Whether the page is followed with its subpages.
+        role: { $ref: "#/components/schemas/Role" }
     SubscriptionChanges:
       type: object
       properties:

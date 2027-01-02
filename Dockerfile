@@ -20,5 +20,5 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /knot-demux /knot-demux
-EXPOSE 8080
+EXPOSE 8080 9090
 ENTRYPOINT ["/knot-demux"]

@@ -14,3 +14,12 @@ metadata:
 spec:
   selector: { job-name: browser-tests }
   ports: [{ port: 9000 }]
+---
+# The chart publishes the metrics only on the pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: demux-metrics
+spec:
+  selector: { app.kubernetes.io/name: knot-demux }
+  ports: [{ port: 9090 }]

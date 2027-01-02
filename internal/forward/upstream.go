@@ -68,6 +68,8 @@ func (f *Forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(maxMessage)
 	f.Log.Info("Knot connected")
+	f.count.knots.Inc()
+	defer f.count.knots.Dec()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -96,6 +98,7 @@ func (f *Forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if e, ok := parse(raw); ok {
+				f.count.received.WithLabelValues(e.kind).Inc()
 				e.at = f.Now()
 				events <- e
 			}
@@ -167,11 +170,16 @@ func (f *Forwarder) forward(connected, handling context.Context, e received) {
 	}
 	sinks := map[*running][]uuid.UUID{}
 	for _, s := range subs {
-		if t := routes.target[s.Sink]; t != nil && !slices.Contains(sinks[t], s.Sink) {
+		// The target is nil if the sink cannot be used.
+		if t := routes.target[s.Sink]; !slices.Contains(sinks[t], s.Sink) {
 			sinks[t] = append(sinks[t], s.Sink)
 		}
 	}
 	for t, ids := range sinks {
+		if t == nil {
+			f.count.dropped.WithLabelValues(notConnected).Add(float64(len(ids)))
+			continue
+		}
 		t.deliver(delivery{e.raw, ids})
 	}
 }

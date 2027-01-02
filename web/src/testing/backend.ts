@@ -26,6 +26,7 @@ export function startBackend() {
     'GET /tenants': () => json(200, []),
     'GET /invitations': () => json(200, []),
     'GET /tenants/t-docs/tokens': () => json(200, []),
+    'GET /tenants/t-docs/access': () => json(200, { members: [], titles: 'shown' }),
   }
   vi.stubGlobal('fetch', async (request: Request) => {
     lastRequest = request.clone()

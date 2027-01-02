@@ -43,13 +43,27 @@ func (s *apiServer) loadKey(ctx context.Context, q *db.Queries, me caller) (stri
 	if err != nil {
 		return "", err
 	}
-	key, err := s.secrets.Open(row.Key, keyOwner(me.user.ID))
+	return s.openKey(row.Key, me.user.ID)
+}
+
+// openKey decrypts a user's Knot key, or returns errKeyRejected.
+func (s *apiServer) openKey(sealed []byte, user uuid.UUID) (string, error) {
+	key, err := s.secrets.Open(sealed, keyOwner(user))
 	if err != nil {
 		// The user can solve this by entering the key again.
-		s.log.Error("cannot decrypt a Knot key", "user", me.user.ID, "error", err)
+		s.log.Error("cannot decrypt a Knot key", "user", user, "error", err)
 		return "", errKeyRejected
 	}
 	return key, nil
+}
+
+// usableKey is loadKey with what users may know about their key in keyErr.
+func (s *apiServer) usableKey(ctx context.Context, q *db.Queries, me caller) (key string, keyErr, err error) {
+	key, err = s.loadKey(ctx, q, me)
+	if errors.Is(err, errNoKey) || errors.Is(err, errKeyRejected) {
+		return "", err, nil
+	}
+	return key, nil, err
 }
 
 func keyOwner(user uuid.UUID) string { return "knot key of user " + user.String() }

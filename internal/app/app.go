@@ -9,9 +9,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/cypherfox/knot-demux/internal/db"
 	"github.com/cypherfox/knot-demux/internal/forward"
@@ -33,6 +37,10 @@ type Server struct {
 	pool *pgxpool.Pool
 	http *http.Server
 	fwd  *forward.Forwarder
+	tidy func(context.Context)
+
+	metricsLn net.Listener // nil for none
+	metrics   *http.Server
 }
 
 // New migrates the database and starts listening. The caller must call Serve
@@ -70,15 +78,31 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 	if now == nil {
 		now = time.Now
 	}
+	// On a port of its own, which the ingress does not publish.
+	var metricsLn net.Listener
+	if cfg.MetricsAddr != "" {
+		if metricsLn, err = net.Listen("tcp", cfg.MetricsAddr); err != nil {
+			_ = ln.Close()
+			pool.Close()
+			return nil, err
+		}
+	}
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	metrics := http.NewServeMux()
+	metrics.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
+	store := &routeStore{pool: pool, queries: db.New(pool), secrets: secrets, log: log}
 	fwd := forward.New(forward.Config{
-		Store:     &routeStore{pool: pool, queries: db.New(pool), secrets: secrets, log: log},
+		Store:     store,
 		Knot:      knot.NewClient(cfg.KnotURL),
 		Receivers: receiver.Rules{Allowed: cfg.AllowedReceivers, Lookup: cfg.LookupHost, Connect: cfg.ConnectReceiver},
 		CAs:       cfg.ReceiverCAs,
 		HookToken: cfg.HookToken,
 		Now:       now,
 		Log:       log,
+		Metrics:   registry,
 	})
+	errorLog := slog.NewLogLogger(log.Handler(), slog.LevelWarn)
 	return &Server{
 		ln:   ln,
 		pool: pool,
@@ -86,8 +110,11 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 		http: &http.Server{
 			Handler:           routes(cfg, pool, secrets, assets, fwd, log),
 			ReadHeaderTimeout: 10 * time.Second,
-			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+			ErrorLog:          errorLog,
 		},
+		tidy:      func(ctx context.Context) { tidyAuditLog(ctx, store, now, log) },
+		metricsLn: metricsLn,
+		metrics:   &http.Server{Handler: metrics, ReadHeaderTimeout: 10 * time.Second, ErrorLog: errorLog},
 	}, nil
 }
 
@@ -97,6 +124,9 @@ func (s *Server) Addr() string { return s.ln.Addr().String() }
 // Close releases a server that was never served.
 func (s *Server) Close() error {
 	s.pool.Close()
+	if s.metricsLn != nil {
+		_ = s.metricsLn.Close()
+	}
 	return s.ln.Close()
 }
 
@@ -104,26 +134,33 @@ func (s *Server) Close() error {
 // requests and deliveries finish.
 func (s *Server) Serve(ctx context.Context) error {
 	defer s.pool.Close()
-	ctx, stopForwarding := context.WithCancel(ctx)
-	forwarded := make(chan struct{})
-	go func() {
-		defer close(forwarded)
-		s.fwd.Run(ctx)
-	}()
+	ctx, stop := context.WithCancel(ctx)
+	var background sync.WaitGroup
+	background.Go(func() { s.fwd.Run(ctx) })
+	background.Go(func() { s.tidy(ctx) })
+	failed := make(chan error, 2)
+	if s.metricsLn != nil {
+		go func() {
+			if err := s.metrics.Serve(s.metricsLn); !errors.Is(err, http.ErrServerClosed) {
+				failed <- err
+			}
+		}()
+	}
+	// The metrics stay until the last event is delivered.
 	defer func() {
-		stopForwarding()
-		<-forwarded
+		stop()
+		background.Wait()
+		_ = s.metrics.Close()
 	}()
-	failed := make(chan error, 1)
 	go func() { failed <- s.http.Serve(s.ln) }()
 	select {
 	case err := <-failed:
 		return err
 	case <-ctx.Done():
 	}
-	stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	if err := s.http.Shutdown(stop); err != nil {
+	if err := s.http.Shutdown(limited); err != nil {
 		return err
 	}
 	if err := <-failed; !errors.Is(err, http.ErrServerClosed) {

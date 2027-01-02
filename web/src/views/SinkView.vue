@@ -12,6 +12,7 @@ import {
   type SubscriptionChanges,
   type Subscriptions,
 } from '../client'
+import PageName from '../components/PageName.vue'
 import PagePicker from '../components/PagePicker.vue'
 
 const props = defineProps<{ id: string; sinkId: string }>()
@@ -101,13 +102,7 @@ const canTakeOver = (s: Subscription) => s.paused && s.paused !== 'knot_unavaila
       <ul v-else aria-label="Followed pages" class="mt-3 divide-y divide-slate-200 border-y border-slate-200">
         <li v-for="s in followed.subscriptions" :key="s.page_id" class="flex flex-wrap items-center gap-3 py-3">
           <div class="mr-auto min-w-0 break-words">
-            <span v-if="s.title !== undefined" class="font-medium text-slate-900"
-              ><span v-if="s.icon" aria-hidden="true" class="mr-1.5">{{ s.icon }}</span>{{ s.title || 'Untitled' }}</span
-            >
-            <template v-else>
-              <span v-if="followed.titles === 'shown'" class="text-slate-700">A page you can't see in Knot</span>
-              <span class="block break-all font-mono text-sm text-slate-700">{{ s.page_id }}</span>
-            </template>
+            <PageName :page="s" :titles-shown="followed.titles === 'shown'" />
             <span class="block text-sm text-slate-500"
               >{{ s.subtree ? 'Page and subpages' : 'This page' }} · Added by {{ s.added_by }}</span
             >
