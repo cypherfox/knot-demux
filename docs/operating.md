@@ -232,4 +232,4 @@ A rising `not_connected` or `demux_targets{state="disconnected"}` usually means 
 - **Logs** are JSON on standard error. They contain no sink URLs, page titles, tenant names or secrets. Who changed what in a tenant is in its audit log, which only the tenant's admins can read and which goes back 90 days. Deleting a tenant deletes its audit log too.
 - **Backups:** Postgres holds all data. Back it up, and keep the encryption key elsewhere.
 - **Upgrades:** run `helm upgrade` with the new `--version`. Demux changes its tables when it starts, and there is no way back to an older version except restoring a backup.
-- **Restarts:** events that arrive while no pod is running are lost, as Knot doesn't repeat them. With two or more replicas, Knot reconnects to another pod.
+- **Restarts:** events that arrive while no pod is running are lost, as Knot doesn't repeat them. With two or more replicas, Knot reconnects to another pod. On Kubernetes 1.30 or later, a pod that is being stopped keeps serving for 5 more seconds, so that with two or more replicas the web pages stay available. On older versions, some requests can fail during a restart or an upgrade.
