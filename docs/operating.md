@@ -8,6 +8,7 @@ Demux receives the page events of one Knot instance and passes them on to the re
 - A Postgres database. The harness tests demux with Postgres 18.
 - An OIDC identity provider
 - A Knot instance with the change event hook, and permission to change its settings
+- An ingress controller, and publicly trusted certificates for demux, the identity provider and Knot. Demux doesn't accept certificates of a private CA, and the chart has no setting to add one.
 
 ## Installing
 
@@ -65,8 +66,13 @@ oidc:
   # Without these two, every user of the identity provider can log in.
   requiredClaim: groups
   requiredValue: demux-users
+  # Many providers send groups or roles only if asked. Zitadel, for example,
+  # needs its claim urn:zitadel:iam:org:project:roles as a scope as well.
+  # scopes: openid profile email groups
 ingress:
   enabled: true
+  # Needed if your cluster has no default ingress class.
+  # className: traefik
   host: demux.example.com
   tls:
     - hosts: [demux.example.com]
@@ -80,7 +86,9 @@ helm install demux oci://ghcr.io/cypherfox/charts/knot-demux --version 0.1.0 \
   --namespace demux --values values.yaml --wait
 ```
 
-Demux creates its tables when it starts. Then open the public URL and log in. Any user who can log in can create a tenant; there is no administrator across tenants.
+The pods become ready without contacting the identity provider or Knot, so check both: open the public URL and log in, then [connect Knot](#connecting-knot). If the login fails, look for "login failed" in the log output, which gives the reason.
+
+Demux creates its tables when it starts. Any user who can log in can create a tenant; there is no administrator across tenants.
 
 ## Connecting Knot
 
@@ -89,9 +97,25 @@ Knot sends its events to demux through its change event hook. Set these variable
 | Variable | Value |
 |---|---|
 | `KNOT_CHANGE_EVENT_HOOK_URL` | `wss://demux.example.com/knot/events`, or `ws://` with the internal address on a trusted network |
-| `KNOT_CHANGE_EVENT_HOOK_TOKEN` | the same value as `DEMUX_HOOK_TOKEN` |
+| `KNOT_CHANGE_EVENT_HOOK_TOKEN` | the same value as `DEMUX_HOOK_TOKEN`, which is `hook-token` in the Secret above |
 
 In Knot's Helm chart, these are `changeEventHook.url`, and `changeEventHook.tokenSecretName` with `changeEventHook.tokenSecretKey`. Knot accepts `wss://` only with a publicly trusted certificate.
+
+If Knot runs in the same cluster, the internal address is `ws://demux-knot-demux.demux.svc.cluster.local/knot/events` for the release and namespace used above. `kubectl -n demux get service` shows the name of the service. This copies the token to Knot's namespace, here `knot`:
+
+```sh
+kubectl -n knot create secret generic demux-hook --from-literal=hook-token="$(
+  kubectl -n demux get secret demux-secrets -o jsonpath='{.data.hook-token}' | base64 -d)"
+```
+
+Knot's `values.yaml` then needs:
+
+```yaml
+changeEventHook:
+  url: ws://demux-knot-demux.demux.svc.cluster.local/knot/events
+  tokenSecretName: demux-hook
+  tokenSecretKey: hook-token
+```
 
 Demux passes events on unchanged, in Knot's own protocol, once per URL and token. An event is forwarded only while the member who added the subscription can see the page in Knot. After a member loses access, events can go on for up to 5 minutes. If Knot's API is unreachable, the last known access counts for one hour.
 
