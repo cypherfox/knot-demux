@@ -13,7 +13,7 @@ metadata:
   name: receiver
 spec:
   selector: { job-name: browser-tests }
-  ports: [{ port: 9000 }]
+  ports: [{ name: ws, port: 9000 }, { name: wss, port: 9443 }]
 ---
 # The chart publishes the metrics only on the pods.
 apiVersion: v1

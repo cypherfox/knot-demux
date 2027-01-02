@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:https'
 import { expect, test } from '@playwright/test'
 import { WebSocketServer } from 'ws'
 import { KnotUser } from './knot'
@@ -78,6 +80,34 @@ test('an edit in Knot reaches the receiver once', async ({ page }) => {
   await page.getByRole('button', { name: 'Delete Forwarding' }).click()
   await expect(page.getByRole('heading', { name: 'Your tenants' })).toBeVisible()
   await stop()
+})
+
+test('a receiver with a certificate of a private CA is trusted', async ({ page }) => {
+  const https = createServer({ cert: readFileSync('/tls/tls.crt'), key: readFileSync('/tls/tls.key') }).listen(9443)
+  const server = new WebSocketServer({ server: https })
+  const owner = await KnotUser.owner()
+  await owner.createPage('Private CA')
+  await logIn(page, 'dave')
+  await saveKey(page, await owner.createKey('read'))
+  await expect(page.getByText('A key is stored.')).toBeVisible()
+  await page.getByRole('link', { name: 'knot-demux' }).click()
+  await page.getByLabel('Tenant name').fill('Certificates')
+  await page.getByRole('button', { name: 'Create tenant' }).click()
+  await page.getByRole('button', { name: 'Add sink' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Secure')
+  await page.getByLabel('URL').fill('wss://receiver:9443')
+  await page.getByRole('button', { name: 'Create sink' }).click()
+  await page.getByRole('listitem').filter({ hasText: 'Secure' }).getByRole('link', { name: 'Pages' }).click()
+  await page.getByLabel('Follow Private CA').selectOption('This page')
+  await expect(page.getByRole('button', { name: 'Remove Private CA' })).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the tenant' }).click()
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15_000 })
+
+  await page.getByRole('button', { name: 'Delete tenant' }).click()
+  await page.getByRole('button', { name: 'Delete Certificates' }).click()
+  await expect(page.getByRole('heading', { name: 'Your tenants' })).toBeVisible()
+  for (const client of server.clients) client.terminate()
+  https.close()
 })
 
 test('a subtree is followed through moves, the archive and deletion', async ({ page }) => {

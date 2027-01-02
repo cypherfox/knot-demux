@@ -90,6 +90,11 @@ spec:
                   key: {{ ternary .Values.encryption.existingSecretKey "encryption-key" (ne .Values.encryption.existingSecretName "") }}
             - name: DEMUX_ALLOWED_RECEIVERS
               value: {{ join " " .Values.allowedReceivers | quote }}
+            {{- if include "knot-demux.trustedCA" . }}
+            # Go reads this directory in addition to the image's list of public CAs.
+            - name: SSL_CERT_DIR
+              value: /etc/knot-demux/ca
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -107,3 +112,12 @@ spec:
             periodSeconds: 5
             timeoutSeconds: 3
           resources: {{- toYaml .Values.resources | nindent 12 }}
+          {{- with include "knot-demux.trustedCA" . }}
+          volumeMounts:
+            - name: trusted-ca
+              mountPath: /etc/knot-demux/ca
+              readOnly: true
+      volumes:
+        - name: trusted-ca
+          {{- . | nindent 10 }}
+          {{- end }}

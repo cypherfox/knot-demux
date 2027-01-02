@@ -130,6 +130,23 @@ publish() {
   echo "$ref" >"$logs/$name.ref"
 }
 
+# Creates a private CA, which demux is told to trust, and a certificate for the
+# receiver in e2e/tests/forwarding.spec.ts.
+create_certificates() {
+  local dir
+  dir=$(mktemp -d)
+  # shellcheck disable=SC2064 # the directory is known now
+  trap "rm -rf '$dir'" EXIT
+  openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=e2e CA' \
+    -keyout "$dir/ca.key" -out "$dir/ca.crt"
+  openssl req -newkey rsa:2048 -nodes -subj '/CN=receiver' \
+    -keyout "$dir/tls.key" -out "$dir/tls.csr"
+  openssl x509 -req -days 2 -in "$dir/tls.csr" -CA "$dir/ca.crt" -CAkey "$dir/ca.key" -CAcreateserial \
+    -extfile <(echo 'subjectAltName=DNS:receiver') -out "$dir/tls.crt"
+  k create configmap private-ca --from-file="$dir/ca.crt"
+  k create secret tls receiver-tls --cert="$dir/tls.crt" --key="$dir/tls.key"
+}
+
 install_postgres() {
   k apply -f e2e/manifests/postgres.yaml
   k rollout status deployment/postgres --timeout=180s
@@ -242,6 +259,8 @@ spec:
       containers:
         - name: playwright
           image: $ref
+          volumeMounts: [{ name: tls, mountPath: /tls }]
+      volumes: [{ name: tls, secret: { secretName: receiver-tls } }]
 YAML
   # The output can be followed once the container has started or finished.
   for _ in {1..120}; do
@@ -273,6 +292,7 @@ say "namespace $ns in context $E2E_CONTEXT"
 kubectl --context "$E2E_CONTEXT" create namespace "$ns" >/dev/null
 created=1
 
+step certificates create_certificates
 step image-demux publish knot-demux . &
 demux_image=$!
 step image-tests publish knot-demux-e2e e2e &

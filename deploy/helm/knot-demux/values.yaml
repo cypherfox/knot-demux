@@ -69,6 +69,14 @@ encryption:
 # Plain ws:// is allowed for them too.
 allowedReceivers: []
 
+# A private CA to trust in addition to the public ones, for connections to the
+# identity provider, Knot and the receivers of sinks. Name an existing ConfigMap
+# or Secret that holds the CA's certificate, or several, in PEM format.
+trustedCA:
+  configMapName: ""
+  secretName: ""
+  key: ca.crt
+
 # Prometheus metrics are at /metrics on port 9090 of each pod (named metrics).
 # The Service and the Ingress leave that port out, as it needs no password. Add
 # annotations here if your Prometheus finds pods by them.
