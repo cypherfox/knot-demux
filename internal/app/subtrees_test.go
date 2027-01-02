@@ -255,11 +255,26 @@ func TestLargeTreesAreSavedQuickly(t *testing.T) {
 		}
 		pages = append(pages, [2]string{id(i), parent})
 	}
-	d.aliceSees(pages...)
 	r := newReceiver(t)
 	sink := "/tenants/" + docs.ID + "/sinks/" + alice.follow(docs, r.url, "")
 	conn, _ := upstream(t, d.url, hookToken)
 	alice.call(200, "PATCH", sink+"/subscriptions", set(handbook, true))
+	d.settle(conn, r, guide)
+	d.aliceSees(pages...)
+	// After some saves, Postgres may reuse a plan that expects few pages. Without
+	// statistics, it is the worst one.
+	db, err := pgx.Connect(t.Context(), d.dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close(context.Background()) }()
+	if _, err := db.Exec(t.Context(), "ALTER TABLE followed_pages SET (autovacuum_enabled = off)"); err != nil {
+		t.Fatal(err)
+	}
+	for range 8 {
+		d.ahead.Add(int64(6 * time.Minute))
+		time.Sleep(700 * time.Millisecond)
+	}
 	d.settle(conn, r, id(19_999))
 	began := time.Now()
 	send(t, conn, event(handbook, "created", ""))

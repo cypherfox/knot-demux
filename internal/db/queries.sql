@@ -269,14 +269,17 @@ WHERE followed_pages.gone_at IS NOT NULL
     AND (followed_pages.archived_at IS NULL OR followed_pages.archived_at < sqlc.arg(asked_at)::timestamptz);
 
 -- name: MarkGonePages :exec
-WITH listed AS (
-    SELECT unnest(sqlc.arg(roots)::uuid[]) AS root_id, unnest(sqlc.arg(pages)::uuid[]) AS page_id
+-- EXCEPT, because Postgres can misjudge the number of pages, and would then
+-- compare each page with each other one for NOT EXISTS.
+WITH gone AS (
+    SELECT root_id, page_id FROM followed_pages WHERE user_id = sqlc.arg(user_id) AND gone_at IS NULL
+    EXCEPT
+    SELECT unnest(sqlc.arg(roots)::uuid[]), unnest(sqlc.arg(pages)::uuid[])
 )
 UPDATE followed_pages SET gone_at = sqlc.arg(asked_at)::timestamptz
-WHERE user_id = sqlc.arg(user_id) AND gone_at IS NULL AND NOT EXISTS (
-    SELECT 1 FROM listed
-    WHERE listed.root_id = followed_pages.root_id AND listed.page_id = followed_pages.page_id
-);
+FROM gone
+WHERE followed_pages.user_id = sqlc.arg(user_id) AND followed_pages.gone_at IS NULL
+    AND followed_pages.root_id = gone.root_id AND followed_pages.page_id = gone.page_id;
 
 -- name: SaveUnseenPages :exec
 -- Followed pages that the user has never seen with the current key. They have

@@ -1051,29 +1051,32 @@ func (q *Queries) LockUser(ctx context.Context, id uuid.UUID) error {
 }
 
 const markGonePages = `-- name: MarkGonePages :exec
-WITH listed AS (
-    SELECT unnest($1::uuid[]) AS root_id, unnest($2::uuid[]) AS page_id
+WITH gone AS (
+    SELECT root_id, page_id FROM followed_pages WHERE user_id = $1 AND gone_at IS NULL
+    EXCEPT
+    SELECT unnest($2::uuid[]), unnest($3::uuid[])
 )
-UPDATE followed_pages SET gone_at = $3::timestamptz
-WHERE user_id = $4 AND gone_at IS NULL AND NOT EXISTS (
-    SELECT 1 FROM listed
-    WHERE listed.root_id = followed_pages.root_id AND listed.page_id = followed_pages.page_id
-)
+UPDATE followed_pages SET gone_at = $4::timestamptz
+FROM gone
+WHERE followed_pages.user_id = $1 AND followed_pages.gone_at IS NULL
+    AND followed_pages.root_id = gone.root_id AND followed_pages.page_id = gone.page_id
 `
 
 type MarkGonePagesParams struct {
+	UserID  uuid.UUID
 	Roots   []uuid.UUID
 	Pages   []uuid.UUID
 	AskedAt time.Time
-	UserID  uuid.UUID
 }
 
+// EXCEPT, because Postgres can misjudge the number of pages, and would then
+// compare each page with each other one for NOT EXISTS.
 func (q *Queries) MarkGonePages(ctx context.Context, arg MarkGonePagesParams) error {
 	_, err := q.db.Exec(ctx, markGonePages,
+		arg.UserID,
 		arg.Roots,
 		arg.Pages,
 		arg.AskedAt,
-		arg.UserID,
 	)
 	return err
 }
