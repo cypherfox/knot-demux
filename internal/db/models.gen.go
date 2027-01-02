@@ -20,6 +20,21 @@ type ApiToken struct {
 	CreatedAt time.Time
 }
 
+type AuditLog struct {
+	ID        int64
+	TenantID  uuid.UUID
+	At        time.Time
+	UserID    uuid.UUID
+	TokenName pgtype.Text
+	Action    string
+	Object    pgtype.Text
+	OldName   pgtype.Text
+	Changed   []string
+	PageID    pgtype.UUID
+	Subtree   pgtype.Bool
+	Role      pgtype.Text
+}
+
 type FollowedPage struct {
 	UserID     uuid.UUID
 	RootID     uuid.UUID

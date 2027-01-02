@@ -38,6 +38,7 @@ func TestConfigDefaults(t *testing.T) {
 	}
 	want := app.Config{
 		Addr:        ":8080",
+		MetricsAddr: ":9090",
 		DatabaseURL: "postgres://db/demux",
 		PublicURL:   "https://demux.example.com",
 		OIDC: app.OIDCConfig{
@@ -60,6 +61,7 @@ func TestConfigDefaults(t *testing.T) {
 func TestConfigReadsOptionalSettings(t *testing.T) {
 	cfg, err := app.LoadConfig(with(map[string]string{
 		"DEMUX_ADDR":                       "127.0.0.1:9000",
+		"DEMUX_METRICS_ADDR":               "127.0.0.1:9001",
 		"DEMUX_PUBLIC_URL":                 "http://demux/",
 		"DEMUX_OIDC_CLIENT_SECRET":         "s3cret",
 		"DEMUX_OIDC_SCOPES":                "openid groups",
@@ -74,7 +76,7 @@ func TestConfigReadsOptionalSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 || cfg.MaxSubscriptionsPerSink != 5 ||
-		cfg.AllowedReceivers.String() != "receiver.internal 10.1.0.0/16" || cfg.Addr != "127.0.0.1:9000" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
+		cfg.AllowedReceivers.String() != "receiver.internal 10.1.0.0/16" || cfg.Addr != "127.0.0.1:9000" || cfg.MetricsAddr != "127.0.0.1:9001" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
 		Issuer: "https://idp.example.com", ClientID: "demux", ClientSecret: "s3cret",
 		Scopes: []string{"openid", "groups"}, RequiredClaim: "groups", RequiredValue: "demux",
 	}) {

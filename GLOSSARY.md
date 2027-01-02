@@ -24,6 +24,10 @@ An **Admin**'s offer to the holder of an email address to become a **Member** of
 A secret with which a script manages the **Sinks** of one **Tenant** on behalf of the **Member** who created it. Not to be confused with a **Sink**'s token, which its receiver checks.
 _Avoid_: API key, access token
 
+**Audit Log**:
+The record of who changed what in a **Tenant** during the last 90 days, for its **Admins**. Not to be confused with the log output that operators read.
+_Avoid_: History, activity
+
 ### Forwarding
 
 **Upstream**:

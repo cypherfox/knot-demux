@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, ChangeSubscriptionsData, ChangeSubscriptionsErrors, ChangeSubscriptionsResponses, CreateApiTokenData, CreateApiTokenErrors, CreateApiTokenResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteKnotKeyData, DeleteKnotKeyErrors, DeleteKnotKeyResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetKnotKeyData, GetKnotKeyErrors, GetKnotKeyResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListApiTokensData, ListApiTokensErrors, ListApiTokensResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListPagesData, ListPagesErrors, ListPagesResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListSubscriptionsData, ListSubscriptionsErrors, ListSubscriptionsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RevokeApiTokenData, RevokeApiTokenErrors, RevokeApiTokenResponses, SetKnotKeyData, SetKnotKeyErrors, SetKnotKeyResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
+import type { AcceptInvitationData, AcceptInvitationErrors, AcceptInvitationResponses, ChangeMemberData, ChangeMemberErrors, ChangeMemberResponses, ChangeSinkData, ChangeSinkErrors, ChangeSinkResponses, ChangeSubscriptionsData, ChangeSubscriptionsErrors, ChangeSubscriptionsResponses, CheckAccessData, CheckAccessErrors, CheckAccessResponses, CreateApiTokenData, CreateApiTokenErrors, CreateApiTokenResponses, CreateInvitationData, CreateInvitationErrors, CreateInvitationResponses, CreateSinkData, CreateSinkErrors, CreateSinkResponses, CreateTenantData, CreateTenantErrors, CreateTenantResponses, DeclineInvitationData, DeclineInvitationErrors, DeclineInvitationResponses, DeleteKnotKeyData, DeleteKnotKeyErrors, DeleteKnotKeyResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, DeleteSinkData, DeleteSinkErrors, DeleteSinkResponses, DeleteTenantData, DeleteTenantErrors, DeleteTenantResponses, GetKnotKeyData, GetKnotKeyErrors, GetKnotKeyResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSinkData, GetSinkErrors, GetSinkResponses, GetTenantData, GetTenantErrors, GetTenantResponses, ListApiTokensData, ListApiTokensErrors, ListApiTokensResponses, ListAuditLogData, ListAuditLogErrors, ListAuditLogResponses, ListMembersData, ListMembersErrors, ListMembersResponses, ListMyInvitationsData, ListMyInvitationsErrors, ListMyInvitationsResponses, ListPagesData, ListPagesErrors, ListPagesResponses, ListSinksData, ListSinksErrors, ListSinksResponses, ListSubscriptionsData, ListSubscriptionsErrors, ListSubscriptionsResponses, ListTenantInvitationsData, ListTenantInvitationsErrors, ListTenantInvitationsResponses, ListTenantsData, ListTenantsErrors, ListTenantsResponses, RemoveMemberData, RemoveMemberErrors, RemoveMemberResponses, RevokeApiTokenData, RevokeApiTokenErrors, RevokeApiTokenResponses, SetKnotKeyData, SetKnotKeyErrors, SetKnotKeyResponses, WithdrawInvitationData, WithdrawInvitationErrors, WithdrawInvitationResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -226,6 +226,34 @@ export const revokeApiToken = <ThrowOnError extends boolean = false>(options: Op
             type: 'apiKey'
         }],
     url: '/tenants/{tenant_id}/tokens/{token_id}',
+    ...options
+});
+
+/**
+ * Check which members can see the followed pages in Knot, as an admin
+ *
+ * Asks Knot with the key of each member. Of a page that is followed with its subpages, only the page itself is checked. Archived pages are left out, as Knot shows them to nobody.
+ */
+export const checkAccess = <ThrowOnError extends boolean = false>(options: Options<CheckAccessData, ThrowOnError>): RequestResult<CheckAccessResponses, CheckAccessErrors, ThrowOnError> => (options.client ?? client).get<CheckAccessResponses, CheckAccessErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/access',
+    ...options
+});
+
+/**
+ * List who changed what in the last 90 days, as an admin
+ */
+export const listAuditLog = <ThrowOnError extends boolean = false>(options: Options<ListAuditLogData, ThrowOnError>): RequestResult<ListAuditLogResponses, ListAuditLogErrors, ThrowOnError> => (options.client ?? client).get<ListAuditLogResponses, ListAuditLogErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-demux_session',
+            type: 'apiKey'
+        }],
+    url: '/tenants/{tenant_id}/audit-log',
     ...options
 });
 

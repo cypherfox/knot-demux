@@ -44,15 +44,15 @@ FROM memberships WHERE user_id = $1 AND tenant_id = $2;
 SELECT set_config('demux.api_token', encode(sqlc.arg(token_hash)::bytea, 'hex'), true);
 
 -- name: GetTokenUser :one
-SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id
+SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id, api_tokens.name AS token_name
 FROM api_tokens JOIN users ON users.id = api_tokens.user_id
 WHERE api_tokens.token_hash = $1;
 
 -- name: FindUser :one
 SELECT id FROM users WHERE issuer = $1 AND subject = $2;
 
--- name: DeleteUserTokens :exec
-DELETE FROM api_tokens WHERE user_id = $1;
+-- name: DeleteUserTokens :many
+DELETE FROM api_tokens WHERE user_id = $1 RETURNING tenant_id, name;
 
 -- name: CreateApiToken :one
 INSERT INTO api_tokens (tenant_id, user_id, name, token_hash) VALUES ($1, $2, $3, $4) RETURNING id;
@@ -63,9 +63,10 @@ FROM api_tokens JOIN users ON users.id = api_tokens.user_id
 WHERE api_tokens.tenant_id = $1 AND (api_tokens.user_id = $2 OR sqlc.arg(of_all)::boolean)
 ORDER BY lower(api_tokens.name), api_tokens.id;
 
--- name: RevokeApiToken :execrows
+-- name: RevokeApiToken :one
 DELETE FROM api_tokens
-WHERE tenant_id = $1 AND id = $2 AND (user_id = $3 OR sqlc.arg(of_all)::boolean);
+WHERE tenant_id = $1 AND id = $2 AND (user_id = $3 OR sqlc.arg(of_all)::boolean)
+RETURNING name;
 
 -- name: EnterTenant :exec
 -- Adds a tenant that the user is about to join. Check first that they may.
@@ -141,8 +142,8 @@ SELECT id, email, expires_at FROM invitations
 WHERE tenant_id = $1 AND expires_at > sqlc.arg(now)::timestamptz
 ORDER BY email;
 
--- name: WithdrawInvitation :execrows
-DELETE FROM invitations WHERE tenant_id = $1 AND id = $2;
+-- name: WithdrawInvitation :one
+DELETE FROM invitations WHERE tenant_id = $1 AND id = $2 RETURNING email;
 
 -- name: ListInvitationsTo :many
 SELECT invitations.id, tenants.name AS tenant_name, invitations.expires_at
@@ -194,8 +195,8 @@ INSERT INTO sinks (id, tenant_id, name, type, url, token) VALUES ($1, $2, $3, $4
 -- name: ChangeSink :exec
 UPDATE sinks SET name = $3, url = $4, token = $5 WHERE tenant_id = $1 AND id = $2;
 
--- name: DeleteSink :execrows
-DELETE FROM sinks WHERE tenant_id = $1 AND id = $2;
+-- name: DeleteSink :one
+DELETE FROM sinks WHERE tenant_id = $1 AND id = $2 RETURNING name;
 
 -- name: GetKnotKey :one
 SELECT key, expires_on FROM knot_keys WHERE user_id = $1;
@@ -219,6 +220,9 @@ JOIN subscription_states
 WHERE subscriptions.tenant_id = $1 AND subscriptions.sink_id = $2
 ORDER BY subscriptions.created_at, subscriptions.page_id;
 
+-- name: GetSubscriptions :many
+SELECT page_id, subtree, user_id FROM subscriptions WHERE tenant_id = $1 AND sink_id = $2;
+
 -- name: CountSubscriptions :one
 SELECT count(*) FROM subscriptions WHERE tenant_id = $1 AND sink_id = $2;
 
@@ -236,7 +240,46 @@ DELETE FROM sink_connections WHERE tenant_id = $1 AND sink_id = $2;
 -- name: ForgetSinkActivity :exec
 DELETE FROM sink_activity WHERE tenant_id = $1 AND sink_id = $2;
 
+-- name: Record :exec
+-- Adds to the audit log.
+INSERT INTO audit_log (tenant_id, at, user_id, token_name, action, object, old_name, changed, page_id, subtree, role)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+
+-- name: ListAuditLog :many
+SELECT audit_log.id, audit_log.at, users.name AS user_name, audit_log.token_name, audit_log.action, audit_log.object,
+    audit_log.old_name, audit_log.changed, audit_log.page_id, audit_log.subtree, audit_log.role
+FROM audit_log JOIN users ON users.id = audit_log.user_id
+WHERE audit_log.tenant_id = $1 AND audit_log.at > sqlc.arg(since)::timestamptz
+    AND (sqlc.narg(before)::bigint IS NULL OR audit_log.id < sqlc.narg(before)::bigint)
+ORDER BY audit_log.id DESC
+LIMIT sqlc.arg(at_most);
+
+-- name: ListFollowedPages :many
+-- Without archived pages, which Knot shows to nobody.
+SELECT subscriptions.page_id
+FROM subscriptions JOIN subscription_states
+    ON subscription_states.sink_id = subscriptions.sink_id AND subscription_states.page_id = subscriptions.page_id
+WHERE subscriptions.tenant_id = $1
+GROUP BY subscriptions.page_id
+HAVING bool_and(subscription_states.paused IS DISTINCT FROM 'page_archived')
+ORDER BY min(subscriptions.created_at), subscriptions.page_id;
+
+-- name: EnterAccessCheck :exec
+-- Lets an admin's request read the encrypted Knot keys of a tenant's members.
+SELECT set_config('demux.access_check', sqlc.arg(tenant_id)::uuid::text, true);
+
+-- name: ListMemberKeys :many
+-- Needs EnterAccessCheck. The key is NULL for members without one.
+SELECT users.id, users.name, knot_keys.key
+FROM memberships JOIN users ON users.id = memberships.user_id
+LEFT JOIN knot_keys ON knot_keys.user_id = memberships.user_id
+WHERE memberships.tenant_id = $1
+ORDER BY lower(users.name), users.id;
+
 -- The queries below are for the forwarder, which works for all tenants.
+
+-- name: DeleteOldRecords :exec
+DELETE FROM audit_log WHERE at <= sqlc.arg(until)::timestamptz;
 
 -- name: EnterForwarder :exec
 SELECT set_config('demux.forwarder', 'on', true);

@@ -53,6 +53,7 @@ type caller struct {
 	csrfToken string
 	// onlyTenant is the tenant of the API token, or zero for a session.
 	onlyTenant uuid.UUID
+	tokenName  string // of the API token
 }
 
 func (c caller) byToken() bool { return c.onlyTenant != uuid.Nil }

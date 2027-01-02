@@ -52,6 +52,15 @@ test('members follow the pages that they can see in Knot', async ({ page, browse
   await expect(other.getByText("A page you can't see in Knot")).toBeVisible()
   await expect(other.getByText(secret)).toBeVisible()
   await expect(other.getByText('Secret area')).toHaveCount(0)
+
+  // Alice, as an admin, learns what carol is missing.
+  await page.reload()
+  const gaps = page.getByRole('list', { name: 'Members without full access' })
+  await expect(gaps).toContainText("Carol Example can't see 1 followed page")
+  await expect(gaps).toContainText('Secret area')
+  await expect(gaps).not.toContainText('Alice Example')
+  await expect(other.getByText('Access to followed pages')).toHaveCount(0)
+
   await other.getByRole('button', { name: `Remove ${secret}` }).click()
   await expect(other.getByText(secret)).toBeHidden()
 
@@ -78,6 +87,14 @@ test('members follow the pages that they can see in Knot', async ({ page, browse
   await other.goto(sink)
   await expect(other.getByText('Your Knot key expires on')).toBeVisible()
   await other.context().close()
+
+  await page.getByRole('link', { name: 'Show who changed what' }).click()
+  const log = page.getByRole('list', { name: 'Audit log' }).getByRole('listitem')
+  await expect(log.first()).toContainText('Carol Example took over a page and its subpages that Search index follows')
+  await expect(log.nth(1)).toContainText('Carol Example made Search index no longer follow a page')
+  await expect(log.nth(1)).toContainText(secret) // alice has no key any more, so no title
+  await expect(log.last()).toContainText('Alice Example created the tenant')
+  await page.getByRole('link', { name: 'Back to the tenant' }).click()
 
   await page.getByRole('button', { name: 'Delete tenant' }).click()
   await page.getByRole('button', { name: 'Delete Page followers' }).click()

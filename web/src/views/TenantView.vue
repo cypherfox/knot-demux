@@ -17,6 +17,7 @@ import {
   type Tenant,
   type TenantInvitation,
 } from '../client'
+import AccessSection from '../components/AccessSection.vue'
 import ConfirmButton from '../components/ConfirmButton.vue'
 import SinkSection from '../components/SinkSection.vue'
 import TokenSection from '../components/TokenSection.vue'
@@ -140,6 +141,8 @@ const me = computed(() => members.value.find((m) => m.user_id === session.value?
       </ul>
     </section>
 
+    <AccessSection v-if="isAdmin" :tenant-id="tenant.id" />
+
     <section v-if="isAdmin" class="mt-10">
       <h2 class="text-lg font-semibold text-slate-900">Invitations</h2>
       <p v-if="notice" role="status" class="mt-3 text-sm text-slate-700">{{ notice }}</p>
@@ -162,6 +165,13 @@ const me = computed(() => members.value.find((m) => m.user_id === session.value?
     </section>
 
     <TokenSection :tenant-id="tenant.id" />
+
+    <section v-if="isAdmin" class="mt-10">
+      <h2 class="text-lg font-semibold text-slate-900">Audit log</h2>
+      <RouterLink :to="{ name: 'audit-log', params: { id: tenant.id } }" class="mt-3 inline-block text-sm underline"
+        >Show who changed what</RouterLink
+      >
+    </section>
 
     <section class="mt-10 flex flex-wrap gap-3 border-t border-slate-200 pt-6">
       <ConfirmButton

@@ -21,7 +21,9 @@ const minHookToken = 16
 
 // Config holds the server's settings.
 type Config struct {
-	Addr        string
+	Addr string
+	// MetricsAddr serves the metrics, if set.
+	MetricsAddr string
 	DatabaseURL string
 	// PublicURL is the address browsers use, without a trailing slash.
 	PublicURL string
@@ -67,6 +69,7 @@ type OIDCConfig struct {
 func LoadConfig(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Addr:        cmp.Or(getenv("DEMUX_ADDR"), ":8080"),
+		MetricsAddr: cmp.Or(getenv("DEMUX_METRICS_ADDR"), ":9090"),
 		DatabaseURL: getenv("DEMUX_DATABASE_URL"),
 		HookToken:   getenv("DEMUX_HOOK_TOKEN"),
 		KnotURL:     strings.TrimSuffix(getenv("DEMUX_KNOT_URL"), "/"),

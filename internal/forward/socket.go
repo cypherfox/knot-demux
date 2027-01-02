@@ -53,8 +53,9 @@ type socket struct {
 
 	// queue belongs to the open connection, or is nil. Each connection gets a
 	// new one, so that events are never sent late.
-	queue atomic.Pointer[chan delivery]
-	state atomic.Pointer[bool]
+	queueing sync.Mutex
+	queue    chan delivery
+	state    atomic.Pointer[bool]
 }
 
 func newSocket(f *Forwarder, target Target, o observer) deliverer {
@@ -90,12 +91,23 @@ func (s *socket) connected() *bool { return s.state.Load() }
 func (s *socket) drain() { s.drainOne.Do(func() { close(s.draining) }) }
 
 func (s *socket) deliver(d delivery) {
-	if queue := s.queue.Load(); queue != nil {
-		select {
-		case *queue <- d:
-		default: // the receiver is too slow
-		}
+	s.queueing.Lock()
+	defer s.queueing.Unlock()
+	if s.queue == nil {
+		s.observer.dropped(notConnected, 1)
+		return
 	}
+	select {
+	case s.queue <- d:
+	default: // the receiver is too slow
+		s.observer.dropped(queueFull, 1)
+	}
+}
+
+func (s *socket) setQueue(queue chan delivery) {
+	s.queueing.Lock()
+	defer s.queueing.Unlock()
+	s.queue = queue
 }
 
 func (s *socket) setState(connected bool, problem string) {
@@ -177,8 +189,12 @@ func (s *socket) session(parent context.Context, conn *websocket.Conn) error {
 		return causeOr(ctx, errNotTaken)
 	}
 	queue := make(chan delivery, queueLength)
-	s.queue.Store(&queue)
-	defer s.queue.Store(nil)
+	s.setQueue(queue)
+	lost := 0 // whether the event being sent was lost
+	defer func() {
+		s.setQueue(nil)
+		s.observer.dropped(connectionLost, lost+len(queue))
+	}()
 	s.setState(true, "")
 	for {
 		select {
@@ -186,6 +202,7 @@ func (s *socket) session(parent context.Context, conn *websocket.Conn) error {
 			return context.Cause(ctx)
 		case d := <-queue:
 			if !send(ctx, conn, d.event) {
+				lost = 1
 				return causeOr(ctx, errNotTaken)
 			}
 			s.observer.delivered(d.sinks)
@@ -193,8 +210,10 @@ func (s *socket) session(parent context.Context, conn *websocket.Conn) error {
 			for len(queue) > 0 {
 				d := <-queue
 				if !send(ctx, conn, d.event) {
+					lost = 1
 					return errStopped
 				}
+				s.observer.delivered(d.sinks)
 			}
 			hurry := time.AfterFunc(time.Second, func() { _ = conn.CloseNow() })
 			defer hurry.Stop()

@@ -106,10 +106,13 @@ func (s *apiServer) CreateSink(ctx context.Context, r api.CreateSinkRequestObjec
 		if n >= int64(s.maxSinks) {
 			return &apiError{http.StatusConflict, fmt.Sprintf("the tenant has reached the limit of %d sinks", s.maxSinks)}
 		}
-		return q.CreateSink(ctx, db.CreateSinkParams{
+		if err := q.CreateSink(ctx, db.CreateSinkParams{
 			ID: sink.ID, TenantID: r.TenantId, Name: sink.Name, Type: sink.Type, Url: sink.Url,
 			Token: s.seal(token, sink.ID),
-		})
+		}); err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.SinkCreated, db.RecordParams{Object: text(sink.Name)})
 	})
 	return api.CreateSink201JSONResponse(apiSink(sink)), err
 }
@@ -158,8 +161,11 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 		if err != nil {
 			return err
 		}
-		if r.Body.Name != nil {
-			sink.Name = name
+		var oldName string
+		var changed []string
+		if r.Body.Name != nil && name != sink.Name {
+			oldName, sink.Name = sink.Name, name
+			changed = append(changed, string(api.Name))
 		}
 		moved := r.Body.Token != nil || (r.Body.Url != nil && url != sink.Url)
 		if r.Body.Url != nil && url != sink.Url {
@@ -169,14 +175,25 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 				return &apiError{http.StatusBadRequest, "a new URL needs the token again: enter it, or remove the stored one"}
 			}
 			sink.Url = url
+			changed = append(changed, string(api.Url))
 		}
 		if r.Body.Token != nil {
+			if token != "" || sink.Token != nil {
+				changed = append(changed, string(api.Token))
+			}
 			sink.Token = s.seal(token, sink.ID)
 		}
 		if err := q.ChangeSink(ctx, db.ChangeSinkParams{
 			TenantID: r.TenantId, ID: sink.ID, Name: sink.Name, Url: sink.Url, Token: sink.Token,
 		}); err != nil {
 			return err
+		}
+		if len(changed) > 0 {
+			if err := s.record(ctx, q, r.TenantId, api.SinkChanged, db.RecordParams{
+				Object: text(sink.Name), OldName: text(oldName), Changed: changed,
+			}); err != nil {
+				return err
+			}
 		}
 		if moved {
 			// The status was about another receiver.
@@ -197,11 +214,14 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 // DeleteSink implements api.StrictServerInterface.
 func (s *apiServer) DeleteSink(ctx context.Context, r api.DeleteSinkRequestObject) (api.DeleteSinkResponseObject, error) {
 	err := s.asMember(ctx, r.TenantId, func(q *db.Queries, _ caller, _ db.GetTenantRow) error {
-		n, err := q.DeleteSink(ctx, db.DeleteSinkParams{TenantID: r.TenantId, ID: r.SinkId})
-		if err == nil && n == 0 {
-			err = errNoSink
+		name, err := q.DeleteSink(ctx, db.DeleteSinkParams{TenantID: r.TenantId, ID: r.SinkId})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoSink
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.SinkDeleted, db.RecordParams{Object: text(name)})
 	})
 	return api.DeleteSink204Response{}, err
 }

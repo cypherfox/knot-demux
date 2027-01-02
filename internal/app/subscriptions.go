@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
@@ -28,9 +29,8 @@ func (s *apiServer) openSink(ctx context.Context, tenant, sink uuid.UUID, do fun
 		if err != nil {
 			return err
 		}
-		var known *apiError
-		if key, keyErr = s.loadKey(ctx, q, me); keyErr != nil && !errors.As(keyErr, &known) {
-			return keyErr
+		if key, keyErr, err = s.usableKey(ctx, q, me); err != nil {
+			return err
 		}
 		return do(q)
 	})
@@ -95,10 +95,14 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 	var rows []db.ListSubscriptionsRow
 	failure = s.asMember(ctx, r.TenantId, func(q *db.Queries, me caller, _ db.GetTenantRow) error {
 		// Changes to the same sink take turns, so the limit holds.
-		if _, err := q.LockSink(ctx, db.LockSinkParams{TenantID: r.TenantId, ID: r.SinkId}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return errNoSink
-			}
+		sink, err := q.LockSink(ctx, db.LockSinkParams{TenantID: r.TenantId, ID: r.SinkId})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoSink
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.recordSubscriptions(ctx, q, r.TenantId, sink, *r.Body); err != nil {
 			return err
 		}
 		if len(remove) > 0 {
@@ -130,7 +134,6 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 				return &apiError{http.StatusConflict, fmt.Sprintf("a sink can follow at most %d pages: include subpages instead of selecting each page", s.maxSubscriptions)}
 			}
 		}
-		var err error
 		rows, err = q.ListSubscriptions(ctx, db.ListSubscriptionsParams{TenantID: r.TenantId, SinkID: r.SinkId, Outage: s.outage()})
 		return err
 	})
@@ -140,19 +143,8 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 // apiSubscriptions adds the titles of the pages that the caller can see. err
 // says why Knot showed none.
 func apiSubscriptions(rows []db.ListSubscriptionsRow, pages []knot.Page, err error) api.Subscriptions {
-	out := api.Subscriptions{Subscriptions: []api.Subscription{}, Titles: api.SubscriptionsTitlesShown}
-	switch {
-	case errors.Is(err, errNoKey):
-		out.Titles = api.SubscriptionsTitlesNoKey
-	case errors.Is(err, errKeyRejected):
-		out.Titles = api.SubscriptionsTitlesKeyRejected
-	case err != nil:
-		out.Titles = api.SubscriptionsTitlesUnavailable
-	}
-	visible := make(map[uuid.UUID]knot.Page, len(pages))
-	for _, p := range pages {
-		visible[p.ID] = p
-	}
+	out := api.Subscriptions{Subscriptions: []api.Subscription{}, Titles: titles(err)}
+	visible := byID(pages)
 	for _, row := range rows {
 		sub := api.Subscription{PageId: row.PageID, Subtree: row.Subtree, AddedBy: row.AddedBy}
 		if p, ok := visible[row.PageID]; ok {
@@ -164,6 +156,70 @@ func apiSubscriptions(rows []db.ListSubscriptionsRow, pages []knot.Page, err err
 		out.Subscriptions = append(out.Subscriptions, sub)
 	}
 	return out
+}
+
+// titles tells why Knot showed no titles, if there was an error.
+func titles(err error) api.Titles {
+	switch {
+	case err == nil:
+		return api.TitlesShown
+	case errors.Is(err, errNoKey):
+		return api.TitlesNoKey
+	case errors.Is(err, errKeyRejected):
+		return api.TitlesKeyRejected
+	}
+	return api.TitlesUnavailable
+}
+
+// recordSubscriptions compares changes that are about to be made with what the
+// sink follows now, and adds the difference to the audit log.
+func (s *apiServer) recordSubscriptions(ctx context.Context, q *db.Queries, tenant uuid.UUID, sink db.LockSinkRow, changes api.SubscriptionChanges) error {
+	rows, err := q.GetSubscriptions(ctx, db.GetSubscriptionsParams{TenantID: tenant, SinkID: sink.ID})
+	if err != nil {
+		return err
+	}
+	now := make(map[uuid.UUID]db.GetSubscriptionsRow, len(rows))
+	for _, row := range rows {
+		now[row.PageID] = row
+	}
+	record := func(action api.AuditEntryAction, page uuid.UUID, subtree pgtype.Bool) error {
+		return s.record(ctx, q, tenant, action, db.RecordParams{
+			Object: text(sink.Name), PageID: pgtype.UUID{Bytes: page, Valid: true}, Subtree: subtree,
+		})
+	}
+	if changes.Remove != nil {
+		for _, page := range *changes.Remove {
+			if _, ok := now[page]; !ok {
+				continue
+			}
+			delete(now, page)
+			if err := record(api.PageRemoved, page, pgtype.Bool{}); err != nil {
+				return err
+			}
+		}
+	}
+	if changes.Set == nil {
+		return nil
+	}
+	me := callerFrom(ctx).user.ID
+	for _, page := range *changes.Set {
+		next := db.GetSubscriptionsRow{PageID: page.PageId, Subtree: page.Subtree, UserID: me}
+		old, known := now[page.PageId]
+		now[page.PageId] = next
+		action := api.PageChanged
+		switch {
+		case !known:
+			action = api.PageFollowed
+		case old == next:
+			continue
+		case old.UserID != me:
+			action = api.PageTakenOver
+		}
+		if err := record(action, page.PageId, pgtype.Bool{Bool: page.Subtree, Valid: true}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // pauseReason corrects what the forwarder has noted with what Knot has just said

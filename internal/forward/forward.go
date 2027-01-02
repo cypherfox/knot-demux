@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/cypherfox/knot-demux/internal/knot"
 	"github.com/cypherfox/knot-demux/internal/receiver"
@@ -102,6 +103,7 @@ type Config struct {
 	HookToken string
 	Now       func() time.Time
 	Log       *slog.Logger
+	Metrics   prometheus.Registerer // nil for none
 }
 
 // Forwarder is the forwarding part of one replica.
@@ -117,6 +119,7 @@ type Forwarder struct {
 	knots   sync.WaitGroup // connections of Knot
 	targets map[Target]*running
 	status  map[uuid.UUID]*sinkStatus
+	count   counters
 }
 
 // routes is a consistent view that is replaced as a whole.
@@ -144,6 +147,7 @@ func New(cfg Config) *Forwarder {
 		targets: map[Target]*running{}, status: map[uuid.UUID]*sinkStatus{},
 	}
 	f.routes.Store(&routes{})
+	f.count = f.newCounters()
 	return f
 }
 
@@ -324,7 +328,9 @@ func (f *Forwarder) start(target Target) *running {
 				}
 			})
 		},
+		dropped: func(reason string, events int) { f.count.dropped.WithLabelValues(reason).Add(float64(events)) },
 		delivered: func(sinks []uuid.UUID) {
+			f.count.forwarded.Inc()
 			f.update(t, sinks, func(s *Status) { s.DeliveredAt = f.Now() })
 		},
 	})

@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
 
+	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
 )
 
@@ -307,7 +308,18 @@ func (l *login) endAccess(ctx context.Context, who identity) error {
 		if err := q.EnterOwnTenants(ctx, user); err != nil {
 			return err
 		}
-		return q.DeleteUserTokens(ctx, user)
+		tokens, err := q.DeleteUserTokens(ctx, user)
+		if err != nil {
+			return err
+		}
+		for _, token := range tokens {
+			if err := q.Record(ctx, db.RecordParams{
+				TenantID: token.TenantID, At: l.now(), UserID: user, Action: string(api.TokenRevokedAtLogin), Object: text(token.Name),
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

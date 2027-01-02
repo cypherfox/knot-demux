@@ -8,6 +8,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -15,6 +16,93 @@ import (
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AuditEntryAction.
+const (
+	InvitationDeclined  AuditEntryAction = "invitation_declined"
+	InvitationWithdrawn AuditEntryAction = "invitation_withdrawn"
+	MemberInvited       AuditEntryAction = "member_invited"
+	MemberJoined        AuditEntryAction = "member_joined"
+	MemberLeft          AuditEntryAction = "member_left"
+	MemberRemoved       AuditEntryAction = "member_removed"
+	PageChanged         AuditEntryAction = "page_changed"
+	PageFollowed        AuditEntryAction = "page_followed"
+	PageRemoved         AuditEntryAction = "page_removed"
+	PageTakenOver       AuditEntryAction = "page_taken_over"
+	RoleChanged         AuditEntryAction = "role_changed"
+	SinkChanged         AuditEntryAction = "sink_changed"
+	SinkCreated         AuditEntryAction = "sink_created"
+	SinkDeleted         AuditEntryAction = "sink_deleted"
+	TenantCreated       AuditEntryAction = "tenant_created"
+	TokenCreated        AuditEntryAction = "token_created"
+	TokenRevoked        AuditEntryAction = "token_revoked"
+	TokenRevokedAtLogin AuditEntryAction = "token_revoked_at_login"
+)
+
+// Valid indicates whether the value is a known member of the AuditEntryAction enum.
+func (e AuditEntryAction) Valid() bool {
+	switch e {
+	case InvitationDeclined:
+		return true
+	case InvitationWithdrawn:
+		return true
+	case MemberInvited:
+		return true
+	case MemberJoined:
+		return true
+	case MemberLeft:
+		return true
+	case MemberRemoved:
+		return true
+	case PageChanged:
+		return true
+	case PageFollowed:
+		return true
+	case PageRemoved:
+		return true
+	case PageTakenOver:
+		return true
+	case RoleChanged:
+		return true
+	case SinkChanged:
+		return true
+	case SinkCreated:
+		return true
+	case SinkDeleted:
+		return true
+	case TenantCreated:
+		return true
+	case TokenCreated:
+		return true
+	case TokenRevoked:
+		return true
+	case TokenRevokedAtLogin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEntryChanged.
+const (
+	Name  AuditEntryChanged = "name"
+	Token AuditEntryChanged = "token"
+	Url   AuditEntryChanged = "url"
+)
+
+// Valid indicates whether the value is a known member of the AuditEntryChanged enum.
+func (e AuditEntryChanged) Valid() bool {
+	switch e {
+	case Name:
+		return true
+	case Token:
+		return true
+	case Url:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for KnotKeyExpiryWarning.
 const (
@@ -28,6 +116,30 @@ func (e KnotKeyExpiryWarning) Valid() bool {
 	case Expired:
 		return true
 	case Soon:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MemberAccessState.
+const (
+	MemberAccessStateChecked     MemberAccessState = "checked"
+	MemberAccessStateKeyRejected MemberAccessState = "key_rejected"
+	MemberAccessStateNoKey       MemberAccessState = "no_key"
+	MemberAccessStateUnavailable MemberAccessState = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the MemberAccessState enum.
+func (e MemberAccessState) Valid() bool {
+	switch e {
+	case MemberAccessStateChecked:
+		return true
+	case MemberAccessStateKeyRejected:
+		return true
+	case MemberAccessStateNoKey:
+		return true
+	case MemberAccessStateUnavailable:
 		return true
 	default:
 		return false
@@ -121,28 +233,36 @@ func (e SinkType) Valid() bool {
 	}
 }
 
-// Defines values for SubscriptionsTitles.
+// Defines values for Titles.
 const (
-	SubscriptionsTitlesKeyRejected SubscriptionsTitles = "key_rejected"
-	SubscriptionsTitlesNoKey       SubscriptionsTitles = "no_key"
-	SubscriptionsTitlesShown       SubscriptionsTitles = "shown"
-	SubscriptionsTitlesUnavailable SubscriptionsTitles = "unavailable"
+	TitlesKeyRejected Titles = "key_rejected"
+	TitlesNoKey       Titles = "no_key"
+	TitlesShown       Titles = "shown"
+	TitlesUnavailable Titles = "unavailable"
 )
 
-// Valid indicates whether the value is a known member of the SubscriptionsTitles enum.
-func (e SubscriptionsTitles) Valid() bool {
+// Valid indicates whether the value is a known member of the Titles enum.
+func (e Titles) Valid() bool {
 	switch e {
-	case SubscriptionsTitlesKeyRejected:
+	case TitlesKeyRejected:
 		return true
-	case SubscriptionsTitlesNoKey:
+	case TitlesNoKey:
 		return true
-	case SubscriptionsTitlesShown:
+	case TitlesShown:
 		return true
-	case SubscriptionsTitlesUnavailable:
+	case TitlesUnavailable:
 		return true
 	default:
 		return false
 	}
+}
+
+// AccessReport defines model for AccessReport.
+type AccessReport struct {
+	Members []MemberAccess `json:"members"`
+
+	// Titles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+	Titles Titles `json:"titles"`
 }
 
 // ApiToken defines model for ApiToken.
@@ -153,6 +273,50 @@ type ApiToken struct {
 	CreatedBy string             `json:"created_by"`
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
+}
+
+// AuditEntry defines model for AuditEntry.
+type AuditEntry struct {
+	Action AuditEntryAction `json:"action"`
+
+	// ApiToken The name of the API token that was used for it, if any.
+	ApiToken *string   `json:"api_token,omitempty"`
+	At       time.Time `json:"at"`
+
+	// Changed What was changed about a sink.
+	Changed *[]AuditEntryChanged `json:"changed,omitempty"`
+	Id      int64                `json:"id"`
+
+	// Object The name of the sink, member or API token, or the invited email address.
+	Object *string `json:"object,omitempty"`
+
+	// OldName The earlier name, if a sink was renamed.
+	OldName *string  `json:"old_name,omitempty"`
+	Page    *PageRef `json:"page,omitempty"`
+	Role    *Role    `json:"role,omitempty"`
+
+	// Subtree Whether the page is followed with its subpages.
+	Subtree *bool `json:"subtree,omitempty"`
+
+	// User The name of the user who did it.
+	User string `json:"user"`
+}
+
+// AuditEntryAction defines model for AuditEntry.Action.
+type AuditEntryAction string
+
+// AuditEntryChanged defines model for AuditEntry.Changed.
+type AuditEntryChanged string
+
+// AuditLog defines model for AuditLog.
+type AuditLog struct {
+	Entries []AuditEntry `json:"entries"`
+
+	// More Whether there are older entries.
+	More bool `json:"more"`
+
+	// Titles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+	Titles Titles `json:"titles"`
 }
 
 // CreatedApiToken defines model for CreatedApiToken.
@@ -192,6 +356,20 @@ type Member struct {
 	Role   Role               `json:"role"`
 	UserId openapi_types.UUID `json:"user_id"`
 }
+
+// MemberAccess defines model for MemberAccess.
+type MemberAccess struct {
+	// HiddenPages The followed pages that the member can't see. Empty if that could not be checked.
+	HiddenPages []PageRef `json:"hidden_pages"`
+	Name        string    `json:"name"`
+
+	// State Whether the member's access could be checked, and if not, why.
+	State  MemberAccessState  `json:"state"`
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// MemberAccessState Whether the member's access could be checked, and if not, why.
+type MemberAccessState string
 
 // MemberChange defines model for MemberChange.
 type MemberChange struct {
@@ -253,6 +431,15 @@ type Page struct {
 	// ParentId Left out for pages at the top level and if you cannot see the parent.
 	ParentId *openapi_types.UUID `json:"parent_id,omitempty"`
 	Title    string              `json:"title"`
+}
+
+// PageRef defines model for PageRef.
+type PageRef struct {
+	Icon   *string            `json:"icon,omitempty"`
+	PageId openapi_types.UUID `json:"page_id"`
+
+	// Title Left out if you can't see the page in Knot.
+	Title *string `json:"title,omitempty"`
 }
 
 // PauseReason Why a subscription brings no events at the moment; left out if it does. It resumes by itself once the reason is gone. Another member who can see the page can take it over by setting it again.
@@ -346,11 +533,8 @@ type Subscriptions struct {
 	Subscriptions []Subscription `json:"subscriptions"`
 
 	// Titles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
-	Titles SubscriptionsTitles `json:"titles"`
+	Titles Titles `json:"titles"`
 }
-
-// SubscriptionsTitles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
-type SubscriptionsTitles string
 
 // Tenant defines model for Tenant.
 type Tenant struct {
@@ -365,6 +549,9 @@ type TenantInvitation struct {
 	ExpiresAt time.Time          `json:"expires_at"`
 	Id        openapi_types.UUID `json:"id"`
 }
+
+// Titles Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+type Titles string
 
 // User defines model for User.
 type User struct {
@@ -393,6 +580,12 @@ type TokenId = openapi_types.UUID
 
 // UserId defines model for user_id.
 type UserId = openapi_types.UUID
+
+// ListAuditLogParams defines parameters for ListAuditLog.
+type ListAuditLogParams struct {
+	// Before Continue with entries that are older than the one with this ID.
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
 
 // SetKnotKeyJSONRequestBody defines body for SetKnotKey for application/json ContentType.
 type SetKnotKeyJSONRequestBody = NewKnotKey
@@ -459,6 +652,12 @@ type ServerInterface interface {
 	// GetTenant Show a tenant
 	// (GET /tenants/{tenant_id})
 	GetTenant(w http.ResponseWriter, r *http.Request, tenantId TenantId)
+	// CheckAccess Check which members can see the followed pages in Knot, as an admin
+	// (GET /tenants/{tenant_id}/access)
+	CheckAccess(w http.ResponseWriter, r *http.Request, tenantId TenantId)
+	// ListAuditLog List who changed what in the last 90 days, as an admin
+	// (GET /tenants/{tenant_id}/audit-log)
+	ListAuditLog(w http.ResponseWriter, r *http.Request, tenantId TenantId, params ListAuditLogParams)
 	// ListTenantInvitations List the open invitations of a tenant (admins)
 	// (GET /tenants/{tenant_id}/invitations)
 	ListTenantInvitations(w http.ResponseWriter, r *http.Request, tenantId TenantId)
@@ -739,6 +938,74 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTenant(w, r, tenantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CheckAccess operation middleware
+func (siw *ServerInterfaceWrapper) CheckAccess(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckAccess(w, r, tenantId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuditLog operation middleware
+func (siw *ServerInterfaceWrapper) ListAuditLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "tenant_id" -------------
+	var tenantId TenantId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tenant_id", r.PathValue("tenant_id"), &tenantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tenant_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAuditLogParams
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuditLog(w, r, tenantId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1380,6 +1647,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/tokens", wrapper.ListApiTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tenants/{tenant_id}/tokens", wrapper.CreateApiToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tenants/{tenant_id}/tokens/{token_id}", wrapper.RevokeApiToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/access", wrapper.CheckAccess)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/audit-log", wrapper.ListAuditLog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tenants/{tenant_id}/sinks", wrapper.ListSinks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tenants/{tenant_id}/sinks", wrapper.CreateSink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tenants/{tenant_id}/sinks/{sink_id}", wrapper.DeleteSink)
@@ -2070,6 +2339,149 @@ func (response GetTenant401JSONResponse) VisitGetTenantResponse(w http.ResponseW
 type GetTenant404JSONResponse Error
 
 func (response GetTenant404JSONResponse) VisitGetTenantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckAccessRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+}
+
+type CheckAccessResponseObject interface {
+	VisitCheckAccessResponse(w http.ResponseWriter) error
+}
+
+type CheckAccess200JSONResponse AccessReport
+
+func (response CheckAccess200JSONResponse) VisitCheckAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckAccess401JSONResponse struct{ ErrorJSONResponse }
+
+func (response CheckAccess401JSONResponse) VisitCheckAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckAccess403JSONResponse Error
+
+func (response CheckAccess403JSONResponse) VisitCheckAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckAccess404JSONResponse Error
+
+func (response CheckAccess404JSONResponse) VisitCheckAccessResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditLogRequestObject struct {
+	TenantId TenantId `json:"tenant_id"`
+	Params   ListAuditLogParams
+}
+
+type ListAuditLogResponseObject interface {
+	VisitListAuditLogResponse(w http.ResponseWriter) error
+}
+
+type ListAuditLog200JSONResponse AuditLog
+
+func (response ListAuditLog200JSONResponse) VisitListAuditLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditLog400JSONResponse struct{ ErrorJSONResponse }
+
+func (response ListAuditLog400JSONResponse) VisitListAuditLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditLog401JSONResponse Error
+
+func (response ListAuditLog401JSONResponse) VisitListAuditLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditLog403JSONResponse Error
+
+func (response ListAuditLog403JSONResponse) VisitListAuditLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuditLog404JSONResponse Error
+
+func (response ListAuditLog404JSONResponse) VisitListAuditLogResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -3235,6 +3647,12 @@ type StrictServerInterface interface {
 	// GetTenant Show a tenant
 	// (GET /tenants/{tenant_id})
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// CheckAccess Check which members can see the followed pages in Knot, as an admin
+	// (GET /tenants/{tenant_id}/access)
+	CheckAccess(ctx context.Context, request CheckAccessRequestObject) (CheckAccessResponseObject, error)
+	// ListAuditLog List who changed what in the last 90 days, as an admin
+	// (GET /tenants/{tenant_id}/audit-log)
+	ListAuditLog(ctx context.Context, request ListAuditLogRequestObject) (ListAuditLogResponseObject, error)
 	// ListTenantInvitations List the open invitations of a tenant (admins)
 	// (GET /tenants/{tenant_id}/invitations)
 	ListTenantInvitations(ctx context.Context, request ListTenantInvitationsRequestObject) (ListTenantInvitationsResponseObject, error)
@@ -3654,6 +4072,59 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request, tenan
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CheckAccess operation middleware
+func (sh *strictHandler) CheckAccess(w http.ResponseWriter, r *http.Request, tenantId TenantId) {
+	var request CheckAccessRequestObject
+
+	request.TenantId = tenantId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckAccess(ctx, request.(CheckAccessRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckAccess")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckAccessResponseObject); ok {
+		if err := validResponse.VisitCheckAccessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuditLog operation middleware
+func (sh *strictHandler) ListAuditLog(w http.ResponseWriter, r *http.Request, tenantId TenantId, params ListAuditLogParams) {
+	var request ListAuditLogRequestObject
+
+	request.TenantId = tenantId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAuditLog(ctx, request.(ListAuditLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuditLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuditLogResponseObject); ok {
+		if err := validResponse.VisitListAuditLogResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

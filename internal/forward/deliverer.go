@@ -11,7 +11,7 @@ type deliverer interface {
 	// run works until ctx ends, or until everything is delivered after drain.
 	run(ctx context.Context)
 	// deliver accepts an event without waiting. It may drop the event, as
-	// delivery is at most once.
+	// delivery is at most once, and then reports it.
 	deliver(d delivery)
 	// drain makes run return once it has delivered what it holds.
 	drain()
@@ -29,6 +29,7 @@ type delivery struct {
 type observer struct {
 	state     func(connected bool, problem string)
 	delivered func(sinks []uuid.UUID)
+	dropped   func(reason string, events int)
 }
 
 var deliverers = map[string]func(*Forwarder, Target, observer) deliverer{

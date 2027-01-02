@@ -69,6 +69,11 @@ encryption:
 # Plain ws:// is allowed for them too.
 allowedReceivers: []
 
+# Prometheus metrics are at /metrics on port 9090 of each pod (named metrics).
+# The Service and the Ingress leave that port out, as it needs no password. Add
+# annotations here if your Prometheus finds pods by them.
+podAnnotations: {}
+
 service:
   type: ClusterIP
   port: 80

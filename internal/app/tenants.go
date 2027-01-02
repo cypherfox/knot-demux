@@ -153,7 +153,10 @@ func (s *apiServer) CreateTenant(ctx context.Context, r api.CreateTenantRequestO
 		if err := q.RecordTenantCreation(ctx, db.RecordTenantCreationParams{TenantID: tenant.ID, UserID: me.user.ID}); err != nil {
 			return err
 		}
-		return q.AddMember(ctx, db.AddMemberParams{TenantID: tenant.ID, UserID: me.user.ID, Role: tenant.Role})
+		if err := q.AddMember(ctx, db.AddMemberParams{TenantID: tenant.ID, UserID: me.user.ID, Role: tenant.Role}); err != nil {
+			return err
+		}
+		return s.record(ctx, q, tenant.ID, api.TenantCreated, db.RecordParams{Object: text(name)})
 	})
 	return api.CreateTenant201JSONResponse(apiTenant(tenant)), err
 }
@@ -204,8 +207,14 @@ func (s *apiServer) ChangeMember(ctx context.Context, r api.ChangeMemberRequestO
 				return err
 			}
 		}
+		if member.Role == string(r.Body.Role) {
+			return nil
+		}
 		member.Role = string(r.Body.Role)
-		return q.ChangeRole(ctx, db.ChangeRoleParams{TenantID: r.TenantId, UserID: r.UserId, Role: member.Role})
+		if err := q.ChangeRole(ctx, db.ChangeRoleParams{TenantID: r.TenantId, UserID: r.UserId, Role: member.Role}); err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.RoleChanged, db.RecordParams{Object: text(member.Name), Role: text(member.Role)})
 	})
 	return api.ChangeMember200JSONResponse(apiMember(member)), err
 }
@@ -223,7 +232,13 @@ func (s *apiServer) RemoveMember(ctx context.Context, r api.RemoveMemberRequestO
 		if err := keepAdmin(ctx, q, r.TenantId, member); err != nil {
 			return err
 		}
-		return q.RemoveMember(ctx, db.RemoveMemberParams{TenantID: r.TenantId, UserID: r.UserId})
+		if err := q.RemoveMember(ctx, db.RemoveMemberParams{TenantID: r.TenantId, UserID: r.UserId}); err != nil {
+			return err
+		}
+		if r.UserId == me.user.ID {
+			return s.record(ctx, q, r.TenantId, api.MemberLeft, db.RecordParams{})
+		}
+		return s.record(ctx, q, r.TenantId, api.MemberRemoved, db.RecordParams{Object: text(member.Name)})
 	})
 	return api.RemoveMember204Response{}, err
 }
@@ -280,8 +295,11 @@ func (s *apiServer) CreateInvitation(ctx context.Context, r api.CreateInvitation
 		row, err := q.SaveInvitation(ctx, db.SaveInvitationParams{
 			TenantID: r.TenantId, Email: email, ExpiresAt: s.login.now().Add(invitationLifetime),
 		})
+		if err != nil {
+			return err
+		}
 		out = api.CreateInvitation201JSONResponse{Id: row.ID, Email: row.Email, ExpiresAt: row.ExpiresAt}
-		return err
+		return s.record(ctx, q, r.TenantId, api.MemberInvited, db.RecordParams{Object: text(row.Email)})
 	})
 	return out, err
 }
@@ -289,11 +307,14 @@ func (s *apiServer) CreateInvitation(ctx context.Context, r api.CreateInvitation
 // WithdrawInvitation implements api.StrictServerInterface.
 func (s *apiServer) WithdrawInvitation(ctx context.Context, r api.WithdrawInvitationRequestObject) (api.WithdrawInvitationResponseObject, error) {
 	err := s.asAdmin(ctx, r.TenantId, func(q *db.Queries) error {
-		n, err := q.WithdrawInvitation(ctx, db.WithdrawInvitationParams{TenantID: r.TenantId, ID: r.InvitationId})
-		if err == nil && n == 0 {
-			err = errNoInvitation
+		email, err := q.WithdrawInvitation(ctx, db.WithdrawInvitationParams{TenantID: r.TenantId, ID: r.InvitationId})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNoInvitation
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, q, r.TenantId, api.InvitationWithdrawn, db.RecordParams{Object: text(email)})
 	})
 	return api.WithdrawInvitation204Response{}, err
 }
@@ -322,10 +343,10 @@ func (s *apiServer) AcceptInvitation(ctx context.Context, r api.AcceptInvitation
 		if err != nil {
 			return err
 		}
-		if err := q.EnterTenant(ctx, id); err != nil {
+		if err := q.AddMember(ctx, db.AddMemberParams{TenantID: id, UserID: me.user.ID, Role: string(api.RoleMember)}); err != nil {
 			return err
 		}
-		if err := q.AddMember(ctx, db.AddMemberParams{TenantID: id, UserID: me.user.ID, Role: string(api.RoleMember)}); err != nil {
+		if err := s.record(ctx, q, id, api.MemberJoined, db.RecordParams{}); err != nil {
 			return err
 		}
 		tenant, err := q.GetTenant(ctx, db.GetTenantParams{ID: id, UserID: me.user.ID})
@@ -338,23 +359,29 @@ func (s *apiServer) AcceptInvitation(ctx context.Context, r api.AcceptInvitation
 // DeclineInvitation implements api.StrictServerInterface.
 func (s *apiServer) DeclineInvitation(ctx context.Context, r api.DeclineInvitationRequestObject) (api.DeclineInvitationResponseObject, error) {
 	err := s.asUser(ctx, func(q *db.Queries, me caller) error {
-		_, err := s.takeInvitation(ctx, q, me, r.InvitationId)
-		return err
+		id, err := s.takeInvitation(ctx, q, me, r.InvitationId)
+		if err != nil {
+			return err
+		}
+		return s.record(ctx, q, id, api.InvitationDeclined, db.RecordParams{Object: text(me.verifiedEmail())})
 	})
 	return api.DeclineInvitation204Response{}, err
 }
 
-// takeInvitation deletes an open invitation to the caller and returns its
-// tenant.
+// takeInvitation deletes an open invitation to the caller, and enters and
+// returns its tenant.
 func (s *apiServer) takeInvitation(ctx context.Context, q *db.Queries, me caller, id uuid.UUID) (uuid.UUID, error) {
 	if me.verifiedEmail() == "" {
 		return uuid.Nil, errNoInvitation
 	}
 	tenant, err := q.TakeInvitation(ctx, db.TakeInvitationParams{ID: id, Email: me.verifiedEmail(), Now: s.login.now()})
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = errNoInvitation
+		return uuid.Nil, errNoInvitation
 	}
-	return tenant, err
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return tenant, q.EnterTenant(ctx, tenant)
 }
 
 func apiTenant(t db.GetTenantRow) api.Tenant {

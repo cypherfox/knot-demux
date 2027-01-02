@@ -218,10 +218,80 @@ export type PauseReason = 'left_tenant' | 'no_key' | 'key_rejected' | 'knot_unav
 
 export type Subscriptions = {
     subscriptions: Array<Subscription>;
+    titles: Titles;
+};
+
+/**
+ * Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+ */
+export type Titles = 'shown' | 'no_key' | 'key_rejected' | 'unavailable';
+
+export type PageRef = {
+    page_id: string;
     /**
-     * Whether Knot could be asked for titles. Without an accepted key, all titles are left out.
+     * Left out if you can't see the page in Knot.
      */
-    titles: 'shown' | 'no_key' | 'key_rejected' | 'unavailable';
+    title?: string;
+    icon?: string;
+};
+
+export type AccessReport = {
+    members: Array<MemberAccess>;
+    titles: Titles;
+};
+
+export type MemberAccess = {
+    user_id: string;
+    name: string;
+    /**
+     * Whether the member's access could be checked, and if not, why.
+     */
+    state: 'checked' | 'no_key' | 'key_rejected' | 'unavailable';
+    /**
+     * The followed pages that the member can't see. Empty if that could not be checked.
+     */
+    hidden_pages: Array<PageRef>;
+};
+
+export type AuditLog = {
+    entries: Array<AuditEntry>;
+    /**
+     * Whether there are older entries.
+     */
+    more: boolean;
+    titles: Titles;
+};
+
+export type AuditEntry = {
+    id: number;
+    at: string;
+    /**
+     * The name of the user who did it.
+     */
+    user: string;
+    /**
+     * The name of the API token that was used for it, if any.
+     */
+    api_token?: string;
+    action: 'tenant_created' | 'sink_created' | 'sink_changed' | 'sink_deleted' | 'page_followed' | 'page_changed' | 'page_taken_over' | 'page_removed' | 'member_invited' | 'invitation_withdrawn' | 'invitation_declined' | 'member_joined' | 'member_left' | 'member_removed' | 'role_changed' | 'token_created' | 'token_revoked' | 'token_revoked_at_login';
+    /**
+     * The name of the sink, member or API token, or the invited email address.
+     */
+    object?: string;
+    /**
+     * The earlier name, if a sink was renamed.
+     */
+    old_name?: string;
+    /**
+     * What was changed about a sink.
+     */
+    changed?: Array<'name' | 'url' | 'token'>;
+    page?: PageRef;
+    /**
+     * Whether the page is followed with its subpages.
+     */
+    subtree?: boolean;
+    role?: Role;
 };
 
 export type SubscriptionChanges = {
@@ -768,6 +838,85 @@ export type RevokeApiTokenResponses = {
 };
 
 export type RevokeApiTokenResponse = RevokeApiTokenResponses[keyof RevokeApiTokenResponses];
+
+export type CheckAccessData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: never;
+    url: '/tenants/{tenant_id}/access';
+};
+
+export type CheckAccessErrors = {
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type CheckAccessError = CheckAccessErrors[keyof CheckAccessErrors];
+
+export type CheckAccessResponses = {
+    /**
+     * The members by name, or none if no pages are followed
+     */
+    200: AccessReport;
+};
+
+export type CheckAccessResponse = CheckAccessResponses[keyof CheckAccessResponses];
+
+export type ListAuditLogData = {
+    body?: never;
+    path: {
+        tenant_id: string;
+    };
+    query?: {
+        /**
+         * Continue with entries that are older than the one with this ID.
+         */
+        before?: number;
+    };
+    url: '/tenants/{tenant_id}/audit-log';
+};
+
+export type ListAuditLogErrors = {
+    /**
+     * The request was refused
+     */
+    400: Error;
+    /**
+     * The request was refused
+     */
+    401: Error;
+    /**
+     * The request was refused
+     */
+    403: Error;
+    /**
+     * The request was refused
+     */
+    404: Error;
+};
+
+export type ListAuditLogError = ListAuditLogErrors[keyof ListAuditLogErrors];
+
+export type ListAuditLogResponses = {
+    /**
+     * Up to 100 entries, the latest first
+     */
+    200: AuditLog;
+};
+
+export type ListAuditLogResponse = ListAuditLogResponses[keyof ListAuditLogResponses];
 
 export type ListSinksData = {
     body?: never;

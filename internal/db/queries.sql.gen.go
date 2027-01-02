@@ -255,6 +255,17 @@ func (q *Queries) DeleteKnotKey(ctx context.Context, userID uuid.UUID) error {
 	return err
 }
 
+const deleteOldRecords = `-- name: DeleteOldRecords :exec
+
+DELETE FROM audit_log WHERE at <= $1::timestamptz
+`
+
+// The queries below are for the forwarder, which works for all tenants.
+func (q *Queries) DeleteOldRecords(ctx context.Context, until time.Time) error {
+	_, err := q.db.Exec(ctx, deleteOldRecords, until)
+	return err
+}
+
 const deleteReplica = `-- name: DeleteReplica :exec
 DELETE FROM replicas WHERE id = $1
 `
@@ -273,8 +284,8 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 	return err
 }
 
-const deleteSink = `-- name: DeleteSink :execrows
-DELETE FROM sinks WHERE tenant_id = $1 AND id = $2
+const deleteSink = `-- name: DeleteSink :one
+DELETE FROM sinks WHERE tenant_id = $1 AND id = $2 RETURNING name
 `
 
 type DeleteSinkParams struct {
@@ -282,12 +293,11 @@ type DeleteSinkParams struct {
 	ID       uuid.UUID
 }
 
-func (q *Queries) DeleteSink(ctx context.Context, arg DeleteSinkParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSink, arg.TenantID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteSink(ctx context.Context, arg DeleteSinkParams) (string, error) {
+	row := q.db.QueryRow(ctx, deleteSink, arg.TenantID, arg.ID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const deleteStaleReplicas = `-- name: DeleteStaleReplicas :exec
@@ -339,21 +349,49 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, arg DeleteUserSessions
 	return err
 }
 
-const deleteUserTokens = `-- name: DeleteUserTokens :exec
-DELETE FROM api_tokens WHERE user_id = $1
+const deleteUserTokens = `-- name: DeleteUserTokens :many
+DELETE FROM api_tokens WHERE user_id = $1 RETURNING tenant_id, name
 `
 
-func (q *Queries) DeleteUserTokens(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteUserTokens, userID)
+type DeleteUserTokensRow struct {
+	TenantID uuid.UUID
+	Name     string
+}
+
+func (q *Queries) DeleteUserTokens(ctx context.Context, userID uuid.UUID) ([]DeleteUserTokensRow, error) {
+	rows, err := q.db.Query(ctx, deleteUserTokens, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteUserTokensRow
+	for rows.Next() {
+		var i DeleteUserTokensRow
+		if err := rows.Scan(&i.TenantID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const enterAccessCheck = `-- name: EnterAccessCheck :exec
+SELECT set_config('demux.access_check', $1::uuid::text, true)
+`
+
+// Lets an admin's request read the encrypted Knot keys of a tenant's members.
+func (q *Queries) EnterAccessCheck(ctx context.Context, tenantID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, enterAccessCheck, tenantID)
 	return err
 }
 
 const enterForwarder = `-- name: EnterForwarder :exec
-
 SELECT set_config('demux.forwarder', 'on', true)
 `
 
-// The queries below are for the forwarder, which works for all tenants.
 func (q *Queries) EnterForwarder(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, enterForwarder)
 	return err
@@ -647,6 +685,41 @@ func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, e
 	return i, err
 }
 
+const getSubscriptions = `-- name: GetSubscriptions :many
+SELECT page_id, subtree, user_id FROM subscriptions WHERE tenant_id = $1 AND sink_id = $2
+`
+
+type GetSubscriptionsParams struct {
+	TenantID uuid.UUID
+	SinkID   uuid.UUID
+}
+
+type GetSubscriptionsRow struct {
+	PageID  uuid.UUID
+	Subtree bool
+	UserID  uuid.UUID
+}
+
+func (q *Queries) GetSubscriptions(ctx context.Context, arg GetSubscriptionsParams) ([]GetSubscriptionsRow, error) {
+	rows, err := q.db.Query(ctx, getSubscriptions, arg.TenantID, arg.SinkID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetSubscriptionsRow
+	for rows.Next() {
+		var i GetSubscriptionsRow
+		if err := rows.Scan(&i.PageID, &i.Subtree, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTenant = `-- name: GetTenant :one
 SELECT tenants.id, tenants.name, memberships.role
 FROM tenants JOIN memberships ON memberships.tenant_id = tenants.id
@@ -672,7 +745,7 @@ func (q *Queries) GetTenant(ctx context.Context, arg GetTenantParams) (GetTenant
 }
 
 const getTokenUser = `-- name: GetTokenUser :one
-SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id
+SELECT users.id, users.name, users.email, users.email_verified, api_tokens.tenant_id, api_tokens.name AS token_name
 FROM api_tokens JOIN users ON users.id = api_tokens.user_id
 WHERE api_tokens.token_hash = $1
 `
@@ -683,6 +756,7 @@ type GetTokenUserRow struct {
 	Email         string
 	EmailVerified bool
 	TenantID      uuid.UUID
+	TokenName     string
 }
 
 func (q *Queries) GetTokenUser(ctx context.Context, tokenHash []byte) (GetTokenUserRow, error) {
@@ -694,6 +768,7 @@ func (q *Queries) GetTokenUser(ctx context.Context, tokenHash []byte) (GetTokenU
 		&i.Email,
 		&i.EmailVerified,
 		&i.TenantID,
+		&i.TokenName,
 	)
 	return i, err
 }
@@ -851,6 +926,105 @@ func (q *Queries) ListApiTokens(ctx context.Context, arg ListApiTokensParams) ([
 	return items, nil
 }
 
+const listAuditLog = `-- name: ListAuditLog :many
+SELECT audit_log.id, audit_log.at, users.name AS user_name, audit_log.token_name, audit_log.action, audit_log.object,
+    audit_log.old_name, audit_log.changed, audit_log.page_id, audit_log.subtree, audit_log.role
+FROM audit_log JOIN users ON users.id = audit_log.user_id
+WHERE audit_log.tenant_id = $1 AND audit_log.at > $2::timestamptz
+    AND ($3::bigint IS NULL OR audit_log.id < $3::bigint)
+ORDER BY audit_log.id DESC
+LIMIT $4
+`
+
+type ListAuditLogParams struct {
+	TenantID uuid.UUID
+	Since    time.Time
+	Before   pgtype.Int8
+	AtMost   int32
+}
+
+type ListAuditLogRow struct {
+	ID        int64
+	At        time.Time
+	UserName  string
+	TokenName pgtype.Text
+	Action    string
+	Object    pgtype.Text
+	OldName   pgtype.Text
+	Changed   []string
+	PageID    pgtype.UUID
+	Subtree   pgtype.Bool
+	Role      pgtype.Text
+}
+
+func (q *Queries) ListAuditLog(ctx context.Context, arg ListAuditLogParams) ([]ListAuditLogRow, error) {
+	rows, err := q.db.Query(ctx, listAuditLog,
+		arg.TenantID,
+		arg.Since,
+		arg.Before,
+		arg.AtMost,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuditLogRow
+	for rows.Next() {
+		var i ListAuditLogRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.UserName,
+			&i.TokenName,
+			&i.Action,
+			&i.Object,
+			&i.OldName,
+			&i.Changed,
+			&i.PageID,
+			&i.Subtree,
+			&i.Role,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFollowedPages = `-- name: ListFollowedPages :many
+SELECT subscriptions.page_id
+FROM subscriptions JOIN subscription_states
+    ON subscription_states.sink_id = subscriptions.sink_id AND subscription_states.page_id = subscriptions.page_id
+WHERE subscriptions.tenant_id = $1
+GROUP BY subscriptions.page_id
+HAVING bool_and(subscription_states.paused IS DISTINCT FROM 'page_archived')
+ORDER BY min(subscriptions.created_at), subscriptions.page_id
+`
+
+// Without archived pages, which Knot shows to nobody.
+func (q *Queries) ListFollowedPages(ctx context.Context, tenantID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listFollowedPages, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var page_id uuid.UUID
+		if err := rows.Scan(&page_id); err != nil {
+			return nil, err
+		}
+		items = append(items, page_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvitationsTo = `-- name: ListInvitationsTo :many
 SELECT invitations.id, tenants.name AS tenant_name, invitations.expires_at
 FROM invitations JOIN tenants ON tenants.id = invitations.tenant_id
@@ -879,6 +1053,41 @@ func (q *Queries) ListInvitationsTo(ctx context.Context, arg ListInvitationsToPa
 	for rows.Next() {
 		var i ListInvitationsToRow
 		if err := rows.Scan(&i.ID, &i.TenantName, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMemberKeys = `-- name: ListMemberKeys :many
+SELECT users.id, users.name, knot_keys.key
+FROM memberships JOIN users ON users.id = memberships.user_id
+LEFT JOIN knot_keys ON knot_keys.user_id = memberships.user_id
+WHERE memberships.tenant_id = $1
+ORDER BY lower(users.name), users.id
+`
+
+type ListMemberKeysRow struct {
+	ID   uuid.UUID
+	Name string
+	Key  []byte
+}
+
+// Needs EnterAccessCheck. The key is NULL for members without one.
+func (q *Queries) ListMemberKeys(ctx context.Context, tenantID uuid.UUID) ([]ListMemberKeysRow, error) {
+	rows, err := q.db.Query(ctx, listMemberKeys, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMemberKeysRow
+	for rows.Next() {
+		var i ListMemberKeysRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Key); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1302,6 +1511,43 @@ func (q *Queries) PurgePage(ctx context.Context, arg PurgePageParams) ([]PurgePa
 	return items, nil
 }
 
+const record = `-- name: Record :exec
+INSERT INTO audit_log (tenant_id, at, user_id, token_name, action, object, old_name, changed, page_id, subtree, role)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type RecordParams struct {
+	TenantID  uuid.UUID
+	At        time.Time
+	UserID    uuid.UUID
+	TokenName pgtype.Text
+	Action    string
+	Object    pgtype.Text
+	OldName   pgtype.Text
+	Changed   []string
+	PageID    pgtype.UUID
+	Subtree   pgtype.Bool
+	Role      pgtype.Text
+}
+
+// Adds to the audit log.
+func (q *Queries) Record(ctx context.Context, arg RecordParams) error {
+	_, err := q.db.Exec(ctx, record,
+		arg.TenantID,
+		arg.At,
+		arg.UserID,
+		arg.TokenName,
+		arg.Action,
+		arg.Object,
+		arg.OldName,
+		arg.Changed,
+		arg.PageID,
+		arg.Subtree,
+		arg.Role,
+	)
+	return err
+}
+
 const recordTenantCreation = `-- name: RecordTenantCreation :exec
 INSERT INTO tenant_creations (tenant_id, user_id) VALUES ($1, $2)
 `
@@ -1347,9 +1593,10 @@ func (q *Queries) RestorePage(ctx context.Context, arg RestorePageParams) error 
 	return err
 }
 
-const revokeApiToken = `-- name: RevokeApiToken :execrows
+const revokeApiToken = `-- name: RevokeApiToken :one
 DELETE FROM api_tokens
 WHERE tenant_id = $1 AND id = $2 AND (user_id = $3 OR $4::boolean)
+RETURNING name
 `
 
 type RevokeApiTokenParams struct {
@@ -1359,17 +1606,16 @@ type RevokeApiTokenParams struct {
 	OfAll    bool
 }
 
-func (q *Queries) RevokeApiToken(ctx context.Context, arg RevokeApiTokenParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeApiToken,
+func (q *Queries) RevokeApiToken(ctx context.Context, arg RevokeApiTokenParams) (string, error) {
+	row := q.db.QueryRow(ctx, revokeApiToken,
 		arg.TenantID,
 		arg.ID,
 		arg.UserID,
 		arg.OfAll,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const saveFollowedPages = `-- name: SaveFollowedPages :exec
@@ -1602,8 +1848,8 @@ func (q *Queries) TakeInvitation(ctx context.Context, arg TakeInvitationParams) 
 	return tenant_id, err
 }
 
-const withdrawInvitation = `-- name: WithdrawInvitation :execrows
-DELETE FROM invitations WHERE tenant_id = $1 AND id = $2
+const withdrawInvitation = `-- name: WithdrawInvitation :one
+DELETE FROM invitations WHERE tenant_id = $1 AND id = $2 RETURNING email
 `
 
 type WithdrawInvitationParams struct {
@@ -1611,10 +1857,9 @@ type WithdrawInvitationParams struct {
 	ID       uuid.UUID
 }
 
-func (q *Queries) WithdrawInvitation(ctx context.Context, arg WithdrawInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, withdrawInvitation, arg.TenantID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) WithdrawInvitation(ctx context.Context, arg WithdrawInvitationParams) (string, error) {
+	row := q.db.QueryRow(ctx, withdrawInvitation, arg.TenantID, arg.ID)
+	var email string
+	err := row.Scan(&email)
+	return email, err
 }

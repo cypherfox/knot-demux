@@ -48,6 +48,8 @@ func startContainer() (string, error) {
 	c, err := postgres.Run(ctx, Image,
 		postgres.WithUsername("postgres"),
 		postgres.WithPassword("postgres"),
+		// Many parallel tests run one or two servers each.
+		testcontainers.WithCmdArgs("-c", "max_connections=500"),
 		testcontainers.WithWaitStrategy(
 			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
 			wait.ForListeningPort("5432/tcp").WithStartupTimeout(15*time.Second)),
