@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { deleteSession, getSession, listTenants } from './client'
+import { deleteSession, getKnotKey, getSession, listTenants } from './client'
+import { longDate } from './date'
 import { leaveTo } from './navigate'
-import { session, tenants } from './store'
+import { knotKey, session, tenants } from './store'
 
 const loginErrors: Record<string, string> = {
   not_allowed: 'Your account is not allowed to use knot-demux. Ask its operator for access, or log in with another account.',
@@ -22,6 +23,7 @@ const currentTenant = computed(() => String(route.params.id ?? ''))
 onMounted(async () => {
   session.value = undefined
   tenants.value = []
+  knotKey.value = undefined
   const error = new URLSearchParams(window.location.search).get('error')
   if (error !== null) {
     message.value = loginErrors[error] ?? loginErrors.login_failed!
@@ -38,8 +40,11 @@ onMounted(async () => {
   }
   if (data) {
     session.value = data
-    // If this fails, only the switcher is missing. The pages report problems.
-    tenants.value = (await listTenants()).data ?? []
+    // If these fail, only the switcher or a warning is missing. The pages
+    // report problems.
+    const [listed, key] = await Promise.all([listTenants(), getKnotKey()])
+    tenants.value = listed.data ?? []
+    knotKey.value = key.data
   }
   state.value = 'ready'
 })
@@ -84,6 +89,17 @@ async function logOut() {
   </header>
   <main v-if="session && state === 'ready'" class="mx-auto max-w-3xl px-6 py-10">
     <p v-if="message" role="alert" class="alert mb-8">{{ message }}</p>
+    <p v-if="knotKey?.expiry_warning && knotKey.expires_on" class="alert mb-8">
+      <template v-if="knotKey.expiry_warning === 'soon'"
+        >Your Knot key expires on {{ longDate(knotKey.expires_on) }}. Then the pages that you follow bring no more
+        events.</template
+      >
+      <template v-else
+        >Your Knot key was due to expire on {{ longDate(knotKey.expires_on) }}. Without a working key, the pages that you
+        follow bring no events.</template
+      >
+      {{ ' ' }}<RouterLink to="/knot-key" class="underline">Replace your key</RouterLink>
+    </p>
     <RouterView v-slot="{ Component }">
       <component :is="Component" :key="route.path" />
     </RouterView>

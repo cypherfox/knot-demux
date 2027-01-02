@@ -46,6 +46,7 @@ type subscriptions struct {
 		AddedBy string `json:"added_by"`
 		Title   *string
 		Icon    *string
+		Paused  string
 	}
 }
 

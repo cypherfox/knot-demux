@@ -39,8 +39,9 @@ type Membership struct {
 }
 
 type PageList struct {
-	UserID  uuid.UUID
-	AskedAt time.Time
+	UserID   uuid.UUID
+	AskedAt  time.Time
+	Rejected bool
 }
 
 type Replica struct {
@@ -86,6 +87,13 @@ type Subscription struct {
 	Subtree   bool
 	UserID    uuid.UUID
 	CreatedAt time.Time
+}
+
+type SubscriptionState struct {
+	SinkID  uuid.UUID
+	PageID  uuid.UUID
+	AskedAt pgtype.Timestamptz
+	Paused  any
 }
 
 type Tenant struct {

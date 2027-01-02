@@ -16,6 +16,54 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for KnotKeyExpiryWarning.
+const (
+	Expired KnotKeyExpiryWarning = "expired"
+	Soon    KnotKeyExpiryWarning = "soon"
+)
+
+// Valid indicates whether the value is a known member of the KnotKeyExpiryWarning enum.
+func (e KnotKeyExpiryWarning) Valid() bool {
+	switch e {
+	case Expired:
+		return true
+	case Soon:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PauseReason.
+const (
+	PauseReasonKeyRejected     PauseReason = "key_rejected"
+	PauseReasonKnotUnavailable PauseReason = "knot_unavailable"
+	PauseReasonLeftTenant      PauseReason = "left_tenant"
+	PauseReasonNoKey           PauseReason = "no_key"
+	PauseReasonPageArchived    PauseReason = "page_archived"
+	PauseReasonPageNotVisible  PauseReason = "page_not_visible"
+)
+
+// Valid indicates whether the value is a known member of the PauseReason enum.
+func (e PauseReason) Valid() bool {
+	switch e {
+	case PauseReasonKeyRejected:
+		return true
+	case PauseReasonKnotUnavailable:
+		return true
+	case PauseReasonLeftTenant:
+		return true
+	case PauseReasonNoKey:
+		return true
+	case PauseReasonPageArchived:
+		return true
+	case PauseReasonPageNotVisible:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	RoleAdmin  Role = "admin"
@@ -75,22 +123,22 @@ func (e SinkType) Valid() bool {
 
 // Defines values for SubscriptionsTitles.
 const (
-	KeyRejected SubscriptionsTitles = "key_rejected"
-	NoKey       SubscriptionsTitles = "no_key"
-	Shown       SubscriptionsTitles = "shown"
-	Unavailable SubscriptionsTitles = "unavailable"
+	SubscriptionsTitlesKeyRejected SubscriptionsTitles = "key_rejected"
+	SubscriptionsTitlesNoKey       SubscriptionsTitles = "no_key"
+	SubscriptionsTitlesShown       SubscriptionsTitles = "shown"
+	SubscriptionsTitlesUnavailable SubscriptionsTitles = "unavailable"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionsTitles enum.
 func (e SubscriptionsTitles) Valid() bool {
 	switch e {
-	case KeyRejected:
+	case SubscriptionsTitlesKeyRejected:
 		return true
-	case NoKey:
+	case SubscriptionsTitlesNoKey:
 		return true
-	case Shown:
+	case SubscriptionsTitlesShown:
 		return true
-	case Unavailable:
+	case SubscriptionsTitlesUnavailable:
 		return true
 	default:
 		return false
@@ -106,8 +154,14 @@ type Error struct {
 type KnotKey struct {
 	// ExpiresOn As entered by the user. Left out if the key never expires.
 	ExpiresOn *openapi_types.Date `json:"expires_on,omitempty"`
-	Stored    bool                `json:"stored"`
+
+	// ExpiryWarning Set from 14 days before the entered date. Whether the key still works after it is up to Knot.
+	ExpiryWarning *KnotKeyExpiryWarning `json:"expiry_warning,omitempty"`
+	Stored        bool                  `json:"stored"`
 }
+
+// KnotKeyExpiryWarning Set from 14 days before the entered date. Whether the key still works after it is up to Knot.
+type KnotKeyExpiryWarning string
 
 // LoggedOut defines model for LoggedOut.
 type LoggedOut struct {
@@ -179,6 +233,9 @@ type Page struct {
 	Title    string              `json:"title"`
 }
 
+// PauseReason Why a subscription brings no events at the moment; left out if it does. It resumes by itself once the reason is gone. Another member who can see the page can take it over by setting it again.
+type PauseReason string
+
 // Role defines model for Role.
 type Role string
 
@@ -195,7 +252,10 @@ type Sink struct {
 	HasToken bool               `json:"has_token"`
 	Id       openapi_types.UUID `json:"id"`
 	Name     string             `json:"name"`
-	Status   SinkStatus         `json:"status"`
+
+	// PausedPages How many of its subscriptions are paused.
+	PausedPages int        `json:"paused_pages"`
+	Status      SinkStatus `json:"status"`
 
 	// Type How events are delivered. knot-websocket works like Knot's own change event hook.
 	Type SinkType `json:"type"`
@@ -236,6 +296,9 @@ type Subscription struct {
 	AddedBy string             `json:"added_by"`
 	Icon    *string            `json:"icon,omitempty"`
 	PageId  openapi_types.UUID `json:"page_id"`
+
+	// Paused Why a subscription brings no events at the moment; left out if it does. It resumes by itself once the reason is gone. Another member who can see the page can take it over by setting it again.
+	Paused *PauseReason `json:"paused,omitempty"`
 
 	// Subtree Whether the pages below are included.
 	Subtree bool `json:"subtree"`

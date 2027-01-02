@@ -31,6 +31,9 @@ var (
 	knotKeyCharacters = regexp.MustCompile(`^knot_[A-Za-z0-9_-]+$`)
 )
 
+// warnDays is how many days before its expiry date a key causes a warning.
+const warnDays = 14
+
 // loadKey returns the caller's Knot key, errNoKey or errKeyRejected.
 func (s *apiServer) loadKey(ctx context.Context, q *db.Queries, me caller) (string, error) {
 	row, err := q.GetKnotKey(ctx, me.user.ID)
@@ -73,7 +76,7 @@ func (s *apiServer) GetKnotKey(ctx context.Context, _ api.GetKnotKeyRequestObjec
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		out = apiKnotKey(row.ExpiresOn)
+		out = s.apiKnotKey(row.ExpiresOn)
 		return err
 	})
 	return api.GetKnotKey200JSONResponse(out), err
@@ -95,12 +98,12 @@ func (s *apiServer) SetKnotKey(ctx context.Context, r api.SetKnotKeyRequestObjec
 	}
 	var expires pgtype.Date
 	if !never {
-		today := s.login.now().UTC().Truncate(24 * time.Hour)
-		if r.Body.ExpiresOn.Before(today) {
+		if r.Body.ExpiresOn.Before(s.today()) {
 			return refuse("the expiry date is in the past")
 		}
 		expires = pgtype.Date{Time: r.Body.ExpiresOn.Time, Valid: true}
 	}
+	asked := s.login.now()
 	switch _, err := s.knot.Pages(ctx, key); {
 	case errors.Is(err, knot.ErrKeyRejected):
 		return refuse("Knot does not accept this key")
@@ -111,11 +114,16 @@ func (s *apiServer) SetKnotKey(ctx context.Context, r api.SetKnotKeyRequestObjec
 		return nil, errKnotNoAnswer
 	}
 	err := s.asUser(ctx, func(q *db.Queries, me caller) error {
-		return q.SaveKnotKey(ctx, db.SaveKnotKeyParams{
+		if err := q.SaveKnotKey(ctx, db.SaveKnotKeyParams{
 			UserID: me.user.ID, Key: s.secrets.Seal(key, keyOwner(me.user.ID)), ExpiresOn: expires,
-		})
+		}); err != nil {
+			return err
+		}
+		// A rejection of the previous key no longer counts.
+		_, err := q.SavePageList(ctx, db.SavePageListParams{UserID: me.user.ID, AskedAt: asked})
+		return err
 	})
-	return api.SetKnotKey200JSONResponse(apiKnotKey(expires)), err
+	return api.SetKnotKey200JSONResponse(s.apiKnotKey(expires)), err
 }
 
 // DeleteKnotKey implements api.StrictServerInterface.
@@ -144,10 +152,20 @@ func (s *apiServer) ListPages(ctx context.Context, _ api.ListPagesRequestObject)
 	return out, err
 }
 
-func apiKnotKey(expires pgtype.Date) api.KnotKey {
+func (s *apiServer) today() time.Time { return s.login.now().UTC().Truncate(24 * time.Hour) }
+
+func (s *apiServer) apiKnotKey(expires pgtype.Date) api.KnotKey {
 	out := api.KnotKey{Stored: true}
 	if expires.Valid {
 		out.ExpiresOn = &types.Date{Time: expires.Time}
+		warning := api.Soon
+		switch today := s.today(); {
+		case expires.Time.Before(today):
+			warning = api.Expired
+			fallthrough
+		case !expires.Time.After(today.AddDate(0, 0, warnDays)):
+			out.ExpiryWarning = &warning
+		}
 	}
 	return out
 }

@@ -79,6 +79,8 @@ type Store interface {
 	// SavePages keeps all covered pages that a user sees, as requested from
 	// Knot at the given time. Earlier pages that are missing count as gone.
 	SavePages(ctx context.Context, user uuid.UUID, asked time.Time, covered []Covered) error
+	// SaveRejection keeps that Knot did not accept the user's key at that time.
+	SaveRejection(ctx context.Context, user uuid.UUID, asked time.Time) error
 	// Recall notes what a change of this kind means for the saved pages. It
 	// returns who saw the page after recent, or when it was archived.
 	Recall(ctx context.Context, kind string, page uuid.UUID, at, recent time.Time) ([]Follower, error)

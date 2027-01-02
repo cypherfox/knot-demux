@@ -8,6 +8,7 @@ import {
   problem,
   type Page,
   type Sink,
+  type Subscription,
   type SubscriptionChanges,
   type Subscriptions,
 } from '../client'
@@ -50,6 +51,26 @@ function choose(page: Page, choice: 'none' | 'page' | 'subtree') {
     choice === 'none' ? { remove: [page.id] } : { set: [{ page_id: page.id, subtree: choice === 'subtree' }] },
   )
 }
+
+function pauseReason(s: Subscription) {
+  switch (s.paused) {
+    case 'left_tenant':
+      return `${s.added_by} left the tenant`
+    case 'no_key':
+      return `${s.added_by} has no Knot key`
+    case 'key_rejected':
+      return `Knot no longer accepts ${s.added_by}'s key`
+    case 'knot_unavailable':
+      return 'Knot is not responding'
+    case 'page_archived':
+      return "The page is in Knot's archive"
+    default:
+      return `${s.added_by} can't see the page in Knot any more, or it was deleted`
+  }
+}
+
+// Then events depend on the user's own key. Without a title, they can't see the page.
+const canTakeOver = (s: Subscription) => s.paused && s.paused !== 'knot_unavailable' && s.title !== undefined
 </script>
 
 <template>
@@ -90,7 +111,19 @@ function choose(page: Page, choice: 'none' | 'page' | 'subtree') {
             <span class="block text-sm text-slate-500"
               >{{ s.subtree ? 'Page and subpages' : 'This page' }} · Added by {{ s.added_by }}</span
             >
+            <span v-if="s.paused" class="block text-sm text-amber-800">Paused: {{ pauseReason(s) }}.</span>
           </div>
+          <button
+            v-if="canTakeOver(s)"
+            type="button"
+            class="button"
+            :aria-label="`Take over ${s.title || s.page_id}`"
+            title="Use your own Knot key for this page"
+            :disabled="saving"
+            @click="change({ set: [{ page_id: s.page_id, subtree: s.subtree }] })"
+          >
+            Take over
+          </button>
           <button
             type="button"
             class="button"

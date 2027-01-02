@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cypherfox/knot-demux/internal/api"
 	"github.com/cypherfox/knot-demux/internal/db"
+	"github.com/cypherfox/knot-demux/internal/forward"
 	"github.com/cypherfox/knot-demux/internal/knot"
 )
 
@@ -35,11 +37,14 @@ func (s *apiServer) openSink(ctx context.Context, tenant, sink uuid.UUID, do fun
 	return key, keyErr, err
 }
 
+// outage is since when Knot must not have answered for subscriptions to pause.
+func (s *apiServer) outage() time.Time { return s.login.now().Add(-forward.TrustFor) }
+
 // ListSubscriptions implements api.StrictServerInterface.
 func (s *apiServer) ListSubscriptions(ctx context.Context, r api.ListSubscriptionsRequestObject) (api.ListSubscriptionsResponseObject, error) {
 	var rows []db.ListSubscriptionsRow
 	key, err, failure := s.openSink(ctx, r.TenantId, r.SinkId, func(q *db.Queries) (err error) {
-		rows, err = q.ListSubscriptions(ctx, db.ListSubscriptionsParams{TenantID: r.TenantId, SinkID: r.SinkId})
+		rows, err = q.ListSubscriptions(ctx, db.ListSubscriptionsParams{TenantID: r.TenantId, SinkID: r.SinkId, Outage: s.outage()})
 		return err
 	})
 	if failure != nil {
@@ -59,6 +64,7 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 		return nil, failure
 	}
 	var pages []knot.Page
+	asked := s.login.now()
 	if err == nil {
 		pages, err = s.pages(ctx, key)
 	}
@@ -101,6 +107,11 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 			}
 		}
 		if adds {
+			// Until the forwarder has asked Knot too, colleagues would be told
+			// that the subscriptions are paused.
+			if _, err := q.SavePageList(ctx, db.SavePageListParams{UserID: me.user.ID, AskedAt: asked}); err != nil {
+				return err
+			}
 			for _, page := range *r.Body.Set {
 				// The caller answers for the subscription from now on, even
 				// if a colleague added it. Otherwise it could be widened to
@@ -120,7 +131,7 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 			}
 		}
 		var err error
-		rows, err = q.ListSubscriptions(ctx, db.ListSubscriptionsParams{TenantID: r.TenantId, SinkID: r.SinkId})
+		rows, err = q.ListSubscriptions(ctx, db.ListSubscriptionsParams{TenantID: r.TenantId, SinkID: r.SinkId, Outage: s.outage()})
 		return err
 	})
 	return api.ChangeSubscriptions200JSONResponse(apiSubscriptions(rows, pages, err)), failure
@@ -129,14 +140,14 @@ func (s *apiServer) ChangeSubscriptions(ctx context.Context, r api.ChangeSubscri
 // apiSubscriptions adds the titles of the pages that the caller can see. err
 // says why Knot showed none.
 func apiSubscriptions(rows []db.ListSubscriptionsRow, pages []knot.Page, err error) api.Subscriptions {
-	out := api.Subscriptions{Subscriptions: []api.Subscription{}, Titles: api.Shown}
+	out := api.Subscriptions{Subscriptions: []api.Subscription{}, Titles: api.SubscriptionsTitlesShown}
 	switch {
 	case errors.Is(err, errNoKey):
-		out.Titles = api.NoKey
+		out.Titles = api.SubscriptionsTitlesNoKey
 	case errors.Is(err, errKeyRejected):
-		out.Titles = api.KeyRejected
+		out.Titles = api.SubscriptionsTitlesKeyRejected
 	case err != nil:
-		out.Titles = api.Unavailable
+		out.Titles = api.SubscriptionsTitlesUnavailable
 	}
 	visible := make(map[uuid.UUID]knot.Page, len(pages))
 	for _, p := range pages {
@@ -147,7 +158,31 @@ func apiSubscriptions(rows []db.ListSubscriptionsRow, pages []knot.Page, err err
 		if p, ok := visible[row.PageID]; ok {
 			sub.Title, sub.Icon = &p.Title, optional(p.Icon)
 		}
+		if reason := pauseReason(row, sub.Title != nil, err); reason != "" {
+			sub.Paused = &reason
+		}
 		out.Subscriptions = append(out.Subscriptions, sub)
 	}
 	return out
+}
+
+// pauseReason corrects what the forwarder has noted with what Knot has just said
+// about the caller, which is more recent. It is empty for a working subscription.
+func pauseReason(row db.ListSubscriptionsRow, visible bool, err error) api.PauseReason {
+	noted := api.PauseReason(row.Paused)
+	switch {
+	case !row.Mine:
+		return noted
+	case errors.Is(err, errNoKey):
+		return api.PauseReasonNoKey
+	case errors.Is(err, errKeyRejected):
+		return api.PauseReasonKeyRejected
+	case err != nil:
+		return noted
+	case visible:
+		return ""
+	case noted == api.PauseReasonPageArchived:
+		return noted
+	}
+	return api.PauseReasonPageNotVisible
 }

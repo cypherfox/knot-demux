@@ -61,7 +61,7 @@ func tokenOwner(sink uuid.UUID) string { return "sink " + sink.String() }
 func (s *apiServer) ListSinks(ctx context.Context, r api.ListSinksRequestObject) (api.ListSinksResponseObject, error) {
 	out := api.ListSinks200JSONResponse{}
 	err := s.asMember(ctx, r.TenantId, func(q *db.Queries, _ caller, _ db.GetTenantRow) error {
-		rows, err := q.ListSinks(ctx, r.TenantId)
+		rows, err := q.ListSinks(ctx, db.ListSinksParams{TenantID: r.TenantId, Outage: s.outage()})
 		for _, row := range rows {
 			out = append(out, apiSink(db.GetSinkRow(row)))
 		}
@@ -118,7 +118,7 @@ func (s *apiServer) CreateSink(ctx context.Context, r api.CreateSinkRequestObjec
 func (s *apiServer) GetSink(ctx context.Context, r api.GetSinkRequestObject) (api.GetSinkResponseObject, error) {
 	var sink db.GetSinkRow
 	err := s.asMember(ctx, r.TenantId, func(q *db.Queries, _ caller, _ db.GetTenantRow) (err error) {
-		sink, err = q.GetSink(ctx, db.GetSinkParams{TenantID: r.TenantId, ID: r.SinkId})
+		sink, err = q.GetSink(ctx, db.GetSinkParams{TenantID: r.TenantId, ID: r.SinkId, Outage: s.outage()})
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = errNoSink
 		}
@@ -187,7 +187,7 @@ func (s *apiServer) ChangeSink(ctx context.Context, r api.ChangeSinkRequestObjec
 				return err
 			}
 		}
-		row, err := q.GetSink(ctx, db.GetSinkParams{TenantID: r.TenantId, ID: sink.ID})
+		row, err := q.GetSink(ctx, db.GetSinkParams{TenantID: r.TenantId, ID: sink.ID, Outage: s.outage()})
 		out = apiSink(row)
 		return err
 	})
@@ -222,7 +222,7 @@ func apiSink(s db.GetSinkRow) api.Sink {
 	if s.LastDeliveryAt.Valid {
 		status.LastDeliveryAt = &s.LastDeliveryAt.Time
 	}
-	return api.Sink{Id: s.ID, Name: s.Name, Type: api.SinkType(s.Type), Url: s.Url, HasToken: s.HasToken, Status: status}
+	return api.Sink{Id: s.ID, Name: s.Name, Type: api.SinkType(s.Type), Url: s.Url, HasToken: s.HasToken, Status: status, PausedPages: int(s.PausedPages)}
 }
 
 func textPtr(t pgtype.Text) *string {

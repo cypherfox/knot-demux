@@ -89,6 +89,10 @@ export type Sink = {
      */
     has_token: boolean;
     status: SinkStatus;
+    /**
+     * How many of its subscriptions are paused.
+     */
+    paused_pages: number;
 };
 
 export type SinkStatus = {
@@ -138,6 +142,10 @@ export type KnotKey = {
      * As entered by the user. Left out if the key never expires.
      */
     expires_on?: string;
+    /**
+     * Set from 14 days before the entered date. Whether the key still works after it is up to Knot.
+     */
+    expiry_warning?: 'soon' | 'expired';
 };
 
 /**
@@ -178,7 +186,13 @@ export type Subscription = {
      */
     title?: string;
     icon?: string;
+    paused?: PauseReason;
 };
+
+/**
+ * Why a subscription brings no events at the moment; left out if it does. It resumes by itself once the reason is gone. Another member who can see the page can take it over by setting it again.
+ */
+export type PauseReason = 'left_tenant' | 'no_key' | 'key_rejected' | 'knot_unavailable' | 'page_archived' | 'page_not_visible';
 
 export type Subscriptions = {
     subscriptions: Array<Subscription>;
