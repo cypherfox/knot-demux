@@ -24,8 +24,9 @@ import (
 	"github.com/cypherfox/knot-demux/internal/secret"
 )
 
-// shutdownTimeout is how long running requests may take to finish. It stays
-// below Kubernetes' default grace period of 30 seconds.
+// shutdownTimeout is how long running requests may take to finish. Together
+// with the 5 seconds that the chart waits before it stops a pod, it stays below
+// Kubernetes' default grace period of 30 seconds.
 const shutdownTimeout = 20 * time.Second
 
 // databaseWait is how long a starting server waits for its database.

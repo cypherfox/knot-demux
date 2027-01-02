@@ -111,6 +111,13 @@ spec:
             httpGet: { path: /readyz, port: http }
             periodSeconds: 5
             timeoutSeconds: 3
+          {{- if semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version }}
+          # Keep serving until the Service and the ingress no longer send requests
+          # here. Older versions of Kubernetes do not support this.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
+          {{- end }}
           resources: {{- toYaml .Values.resources | nindent 12 }}
           {{- with include "knot-demux.trustedCA" . }}
           volumeMounts:

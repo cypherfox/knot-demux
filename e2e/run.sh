@@ -281,6 +281,30 @@ YAML
   return 1
 }
 
+# Restarts demux while another pod keeps sending requests, none of which may fail.
+restart_demux() {
+  local ref state=
+  ref=$(<"$logs/knot-demux-e2e.ref")
+  k run restart-requests --image="$ref" --restart=Never --command -- node restart.mjs
+  k wait --for=condition=Ready pod/restart-requests --timeout=60s
+  for _ in {1..30}; do
+    [[ -z $(k logs restart-requests) ]] || break
+    sleep 1
+  done
+  k rollout restart deployment/demux
+  k rollout status deployment/demux --timeout=120s
+  # The old pods are still shutting down when the rollout counts as complete.
+  sleep 10
+  k exec restart-requests -- node -e 'process.kill(1, "SIGTERM")'
+  for _ in {1..30}; do
+    state=$(k get pod restart-requests -o jsonpath='{.status.phase}')
+    [[ $state == Running ]] || break
+    sleep 1
+  done
+  k logs restart-requests
+  [[ $state == Succeeded ]]
+}
+
 # wait_all <pid...> fails if any of the background steps failed.
 wait_all() {
   local pid failed=0
@@ -313,3 +337,4 @@ wait_all "$tests_image" "$knot" $!
 
 say "running the browser tests"
 run_tests
+step restart restart_demux
