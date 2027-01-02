@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { deleteKnotKey, getKnotKey, problem, setKnotKey, type KnotKey } from '../client'
+import { deleteKnotKey, getKnotKey, problem, setKnotKey } from '../client'
 import ConfirmButton from '../components/ConfirmButton.vue'
 import { longDate } from '../date'
+import { knotKey as stored } from '../store'
 
-const stored = ref<KnotKey>()
 const message = ref('')
 const notice = ref('')
 const key = ref('')

@@ -129,6 +129,64 @@ test.each([
   expect(page.find('main a[href="/knot-key"]').exists()).toBe(titles !== 'unavailable')
 })
 
+test.each([
+  ['left_tenant', 'Alice Allowed left the tenant'],
+  ['no_key', 'Alice Allowed has no Knot key'],
+  ['key_rejected', "Knot no longer accepts Alice Allowed's key"],
+  ['page_not_visible', "Alice Allowed can't see the page in Knot any more, or it was deleted"],
+])('a paused subscription (%s) says why and can be taken over', async (paused, reason) => {
+  follow('shown', { page_id: 'p-handbook', subtree: true, title: 'Handbook', paused, ...byAlice })
+  const { page } = await open(sinkPath)
+  const list = page.get('ul[aria-label="Followed pages"]')
+  expect(list.text()).toContain(`Paused: ${reason}.`)
+  answers[`PATCH ${sinkPath}/subscriptions`] = () =>
+    json(200, { titles: 'shown', subscriptions: [{ page_id: 'p-handbook', subtree: true, title: 'Handbook', added_by: 'Bob' }] })
+  await list.get('button[aria-label="Take over Handbook"]').trigger('click')
+  await vi.waitFor(() => expect(list.text()).toContain('Added by Bob'))
+  expect(list.text()).not.toContain('Paused')
+  expect(page.find('button[aria-label^="Take over"]').exists()).toBe(false)
+  expect(changes).toEqual([`PATCH ${sinkPath}/subscriptions {"set":[{"page_id":"p-handbook","subtree":true}]}`])
+})
+
+test('pages that the user cannot see cannot be taken over', async () => {
+  follow(
+    'shown',
+    { page_id: 'p-1', subtree: false, paused: 'left_tenant', ...byAlice },
+    { page_id: 'p-2', subtree: false, paused: 'page_archived', ...byAlice },
+  )
+  const { page } = await open(sinkPath)
+  expect(page.text()).toContain("Paused: The page is in Knot's archive.")
+  expect(page.find('button[aria-label^="Take over"]').exists()).toBe(false)
+})
+
+test('the list of sinks shows paused pages', async () => {
+  const sink = { id: 's-1', name: 'Search index', type: 'knot-websocket', url: 'wss://hooks.example.com/', has_token: false, status: { state: 'connected' } }
+  answers['GET /tenants/t-docs/sinks'] = () => json(200, [{ ...sink, paused_pages: 2 }, { ...sink, id: 's-2', paused_pages: 1 }, { ...sink, id: 's-3', paused_pages: 0 }])
+  const { page } = await open('/tenants/t-docs')
+  expect(page.text()).toContain('2 followed pages are paused')
+  expect(page.text()).toContain('1 followed page is paused')
+  expect(page.text().match(/paused/g)).toHaveLength(2)
+})
+
+test('an expiring key causes a warning on every page until it is replaced', async () => {
+  answers['GET /knot-key'] = () => json(200, { stored: true, expires_on: '2099-03-01', expiry_warning: 'soon' })
+  const { page, router, submit } = await open('/')
+  expect(page.text()).toContain('Your Knot key expires on 1 March 2099')
+  await page.get('main a[href="/knot-key"]').trigger('click')
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/knot-key'))
+  await vi.waitFor(() => expect(page.find('input[type=checkbox]').exists()).toBe(true))
+  await page.get('input[type=checkbox]').setValue(true)
+  answers['PUT /knot-key'] = () => json(200, { stored: true })
+  await submit('Key', 'knot_abc')
+  expect(page.text()).not.toContain('1 March 2099')
+})
+
+test('after the entered date, the warning asks for a new key', async () => {
+  answers['GET /knot-key'] = () => json(200, { stored: true, expires_on: '2026-03-01', expiry_warning: 'expired' })
+  const { page } = await open(sinkPath)
+  expect(page.text()).toContain('Your Knot key was due to expire on 1 March 2026')
+})
+
 test('a key is stored with its expiry date', async () => {
   const { page, submit } = await open('/knot-key')
   expect(page.get('header a[href="/knot-key"]').text()).toBe('Knot key')

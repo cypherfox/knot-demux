@@ -491,7 +491,7 @@ components:
       enum: [knot-websocket]
     Sink:
       type: object
-      required: [id, name, type, url, has_token, status]
+      required: [id, name, type, url, has_token, status, paused_pages]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -501,6 +501,9 @@ components:
           type: boolean
           description: Whether a token is stored. The token itself is never returned.
         status: { $ref: "#/components/schemas/SinkStatus" }
+        paused_pages:
+          type: integer
+          description: How many of its subscriptions are paused.
     SinkStatus:
       type: object
       required: [state]
@@ -555,6 +558,12 @@ components:
           type: string
           format: date
           description: As entered by the user. Left out if the key never expires.
+        expiry_warning:
+          type: string
+          description: >-
+            Set from 14 days before the entered date. Whether the key still
+            works after it is up to Knot.
+          enum: [soon, expired]
     NewKnotKey:
       type: object
       description: Give either expires_on or never_expires, because Knot does not let demux read the expiry date of a key.
@@ -592,6 +601,14 @@ components:
           type: string
           description: Left out if you cannot see the page.
         icon: { type: string }
+        paused: { $ref: "#/components/schemas/PauseReason" }
+    PauseReason:
+      type: string
+      description: >-
+        Why a subscription brings no events at the moment; left out if it does.
+        It resumes by itself once the reason is gone. Another member who can see
+        the page can take it over by setting it again.
+      enum: [left_tenant, no_key, key_rejected, knot_unavailable, page_archived, page_not_visible]
     Subscriptions:
       type: object
       required: [subscriptions, titles]

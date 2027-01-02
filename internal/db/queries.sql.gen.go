@@ -404,7 +404,7 @@ func (q *Queries) FindMovedPage(ctx context.Context, arg FindMovedPageParams) ([
 
 const forgetPages = `-- name: ForgetPages :exec
 DELETE FROM followed_pages
-WHERE (archived_at IS NULL AND gone_at < $1::timestamptz) OR NOT EXISTS (
+WHERE (archived_at IS NULL AND root_id <> page_id AND gone_at < $1::timestamptz) OR NOT EXISTS (
     SELECT 1 FROM subscriptions
     WHERE subscriptions.user_id = followed_pages.user_id AND subscriptions.page_id = followed_pages.root_id
 )
@@ -527,7 +527,9 @@ SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::b
     (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
      WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
        AND sink_connections.connected) AS connections,
-    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at,
+    (SELECT count(*) FROM subscription_states WHERE subscription_states.sink_id = sinks.id
+       AND (subscription_states.paused IS NOT NULL OR subscription_states.asked_at <= $3::timestamptz)) AS paused_pages
 FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
 WHERE sinks.tenant_id = $1 AND sinks.id = $2
 `
@@ -535,6 +537,7 @@ WHERE sinks.tenant_id = $1 AND sinks.id = $2
 type GetSinkParams struct {
 	TenantID uuid.UUID
 	ID       uuid.UUID
+	Outage   time.Time
 }
 
 type GetSinkRow struct {
@@ -548,10 +551,11 @@ type GetSinkRow struct {
 	LastDeliveryAt pgtype.Timestamptz
 	LastError      pgtype.Text
 	LastErrorAt    pgtype.Timestamptz
+	PausedPages    int64
 }
 
 func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, error) {
-	row := q.db.QueryRow(ctx, getSink, arg.TenantID, arg.ID)
+	row := q.db.QueryRow(ctx, getSink, arg.TenantID, arg.ID, arg.Outage)
 	var i GetSinkRow
 	err := row.Scan(
 		&i.ID,
@@ -564,6 +568,7 @@ func (q *Queries) GetSink(ctx context.Context, arg GetSinkParams) (GetSinkRow, e
 		&i.LastDeliveryAt,
 		&i.LastError,
 		&i.LastErrorAt,
+		&i.PausedPages,
 	)
 	return i, err
 }
@@ -784,11 +789,18 @@ SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::b
     (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
      WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
        AND sink_connections.connected) AS connections,
-    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at,
+    (SELECT count(*) FROM subscription_states WHERE subscription_states.sink_id = sinks.id
+       AND (subscription_states.paused IS NOT NULL OR subscription_states.asked_at <= $2::timestamptz)) AS paused_pages
 FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
 WHERE sinks.tenant_id = $1
 ORDER BY lower(sinks.name), sinks.id
 `
+
+type ListSinksParams struct {
+	TenantID uuid.UUID
+	Outage   time.Time
+}
 
 type ListSinksRow struct {
 	ID             uuid.UUID
@@ -801,10 +813,11 @@ type ListSinksRow struct {
 	LastDeliveryAt pgtype.Timestamptz
 	LastError      pgtype.Text
 	LastErrorAt    pgtype.Timestamptz
+	PausedPages    int64
 }
 
-func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSinksRow, error) {
-	rows, err := q.db.Query(ctx, listSinks, tenantID)
+func (q *Queries) ListSinks(ctx context.Context, arg ListSinksParams) ([]ListSinksRow, error) {
+	rows, err := q.db.Query(ctx, listSinks, arg.TenantID, arg.Outage)
 	if err != nil {
 		return nil, err
 	}
@@ -823,6 +836,7 @@ func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSink
 			&i.LastDeliveryAt,
 			&i.LastError,
 			&i.LastErrorAt,
+			&i.PausedPages,
 		); err != nil {
 			return nil, err
 		}
@@ -835,8 +849,14 @@ func (q *Queries) ListSinks(ctx context.Context, tenantID uuid.UUID) ([]ListSink
 }
 
 const listSubscriptions = `-- name: ListSubscriptions :many
-SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by
+SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by,
+    (subscriptions.user_id = current_user_id())::boolean AS mine,
+    coalesce(subscription_states.paused, CASE
+        WHEN subscription_states.asked_at <= $3::timestamptz THEN 'knot_unavailable' ELSE ''
+    END)::text AS paused
 FROM subscriptions JOIN users ON users.id = subscriptions.user_id
+JOIN subscription_states
+    ON subscription_states.sink_id = subscriptions.sink_id AND subscription_states.page_id = subscriptions.page_id
 WHERE subscriptions.tenant_id = $1 AND subscriptions.sink_id = $2
 ORDER BY subscriptions.created_at, subscriptions.page_id
 `
@@ -844,16 +864,19 @@ ORDER BY subscriptions.created_at, subscriptions.page_id
 type ListSubscriptionsParams struct {
 	TenantID uuid.UUID
 	SinkID   uuid.UUID
+	Outage   time.Time
 }
 
 type ListSubscriptionsRow struct {
 	PageID  uuid.UUID
 	Subtree bool
 	AddedBy string
+	Mine    bool
+	Paused  string
 }
 
 func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsParams) ([]ListSubscriptionsRow, error) {
-	rows, err := q.db.Query(ctx, listSubscriptions, arg.TenantID, arg.SinkID)
+	rows, err := q.db.Query(ctx, listSubscriptions, arg.TenantID, arg.SinkID, arg.Outage)
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +884,13 @@ func (q *Queries) ListSubscriptions(ctx context.Context, arg ListSubscriptionsPa
 	var items []ListSubscriptionsRow
 	for rows.Next() {
 		var i ListSubscriptionsRow
-		if err := rows.Scan(&i.PageID, &i.Subtree, &i.AddedBy); err != nil {
+		if err := rows.Scan(
+			&i.PageID,
+			&i.Subtree,
+			&i.AddedBy,
+			&i.Mine,
+			&i.Paused,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1049,9 +1078,47 @@ func (q *Queries) MarkGonePages(ctx context.Context, arg MarkGonePagesParams) er
 	return err
 }
 
+const purgeFollowedPage = `-- name: PurgeFollowedPage :many
+UPDATE followed_pages SET archived_at = NULL, gone_at = '-infinity'
+WHERE page_id = $1 AND root_id = page_id
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > $2::timestamptz)
+RETURNING user_id, root_id
+`
+
+type PurgeFollowedPageParams struct {
+	PageID uuid.UUID
+	Recent time.Time
+}
+
+type PurgeFollowedPageRow struct {
+	UserID uuid.UUID
+	RootID uuid.UUID
+}
+
+// A page that is itself followed stays known as one that is gone.
+func (q *Queries) PurgeFollowedPage(ctx context.Context, arg PurgeFollowedPageParams) ([]PurgeFollowedPageRow, error) {
+	rows, err := q.db.Query(ctx, purgeFollowedPage, arg.PageID, arg.Recent)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PurgeFollowedPageRow
+	for rows.Next() {
+		var i PurgeFollowedPageRow
+		if err := rows.Scan(&i.UserID, &i.RootID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgePage = `-- name: PurgePage :many
 DELETE FROM followed_pages
-WHERE page_id = $1
+WHERE page_id = $1 AND root_id <> page_id
     AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > $2::timestamptz)
 RETURNING user_id, root_id
 `
@@ -1199,19 +1266,20 @@ func (q *Queries) SaveKnotKey(ctx context.Context, arg SaveKnotKeyParams) error 
 }
 
 const savePageList = `-- name: SavePageList :execrows
-INSERT INTO page_lists (user_id, asked_at) VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at
+INSERT INTO page_lists (user_id, asked_at, rejected) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at, rejected = excluded.rejected
 WHERE page_lists.asked_at <= excluded.asked_at
 `
 
 type SavePageListParams struct {
-	UserID  uuid.UUID
-	AskedAt time.Time
+	UserID   uuid.UUID
+	AskedAt  time.Time
+	Rejected bool
 }
 
 // Changes nothing if a later list is known.
 func (q *Queries) SavePageList(ctx context.Context, arg SavePageListParams) (int64, error) {
-	result, err := q.db.Exec(ctx, savePageList, arg.UserID, arg.AskedAt)
+	result, err := q.db.Exec(ctx, savePageList, arg.UserID, arg.AskedAt, arg.Rejected)
 	if err != nil {
 		return 0, err
 	}
@@ -1295,6 +1363,20 @@ func (q *Queries) SaveSubscription(ctx context.Context, arg SaveSubscriptionPara
 		arg.Subtree,
 		arg.UserID,
 	)
+	return err
+}
+
+const saveUnseenPages = `-- name: SaveUnseenPages :exec
+INSERT INTO followed_pages (user_id, root_id, page_id, gone_at)
+SELECT DISTINCT subscriptions.user_id, subscriptions.page_id, subscriptions.page_id, '-infinity'::timestamptz
+FROM subscriptions WHERE subscriptions.user_id = $1
+ON CONFLICT DO NOTHING
+`
+
+// Followed pages that the user has never seen with the current key. They have
+// not just left, so events for them are not expected.
+func (q *Queries) SaveUnseenPages(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, saveUnseenPages, userID)
 	return err
 }
 

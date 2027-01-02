@@ -38,6 +38,10 @@ _Avoid_: Hook, webhook, endpoint
 The selection of one page in a **Sink**, either alone or with its whole subtree as it stands when a **Page Event** arrives.
 _Avoid_: Registration, watch
 
+**Paused**:
+Said of a **Subscription** that brings no events at the moment, because the **Member** who added it can't currently see its page in the **Upstream**, or is no longer a **Member**. Another **Member** who sees the page can take it over.
+_Avoid_: Disabled, inactive, broken
+
 **Target**:
 A distinct pair of URL and token to which knot-demux delivers. **Sinks** with the same pair share one **Target**, even across **Tenants**.
 _Avoid_: Destination, connection

@@ -54,6 +54,29 @@ test('members follow the pages that they can see in Knot', async ({ page, browse
   await expect(other.getByText('Secret area')).toHaveCount(0)
   await other.getByRole('button', { name: `Remove ${secret}` }).click()
   await expect(other.getByText(secret)).toBeHidden()
+
+  // Without her key, alice's subscription pauses, and carol takes it over.
+  await page.getByRole('link', { name: 'Knot key', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete key' }).click()
+  await page.getByRole('button', { name: 'Delete my Knot key' }).click()
+  await expect(page.getByRole('heading', { name: 'Add a key' })).toBeVisible()
+  await page.goto(sink)
+  await expect(page.getByText('has no Knot key')).toBeVisible()
+  await page.getByRole('link', { name: 'Back to the tenant' }).click()
+  await expect(page.getByText('1 followed page is paused')).toBeVisible()
+  await other.reload()
+  await expect(other.getByText('has no Knot key')).toBeVisible()
+  await other.getByRole('button', { name: 'Take over Handbook' }).click()
+  await expect(other.getByText('Paused:')).toBeHidden()
+  await expect(page.getByText('1 followed page is paused')).toBeHidden({ timeout: 15_000 })
+
+  // A key that is about to expire causes a warning everywhere.
+  await other.getByRole('link', { name: 'Knot key', exact: true }).click()
+  await other.getByLabel('Key', { exact: true }).fill(await member.createKey('read'))
+  await other.getByLabel('Expires on').fill(new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10))
+  await other.getByRole('button', { name: 'Replace key' }).click()
+  await other.goto(sink)
+  await expect(other.getByText('Your Knot key expires on')).toBeVisible()
   await other.context().close()
 
   await page.getByRole('button', { name: 'Delete tenant' }).click()

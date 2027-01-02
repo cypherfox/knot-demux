@@ -59,6 +59,9 @@ async function remove(sink: Sink) {
                 >{{ sink.url }}<template v-if="sink.has_token"> (token stored)</template></span
               >
               <SinkStatus :status="sink.status" />
+              <span v-if="sink.paused_pages" class="block text-sm text-amber-800"
+                >{{ sink.paused_pages === 1 ? '1 followed page is' : `${sink.paused_pages} followed pages are` }} paused</span
+              >
             </div>
             <RouterLink :to="{ name: 'sink', params: { id: tenantId, sinkId: sink.id } }" class="button">Pages</RouterLink>
             <button type="button" class="button" @click="editing = sink.id">Edit</button>

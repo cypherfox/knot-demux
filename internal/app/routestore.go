@@ -170,7 +170,18 @@ func (s *routeStore) SavePages(ctx context.Context, user uuid.UUID, asked time.T
 		if err := q.SaveFollowedPages(ctx, db.SaveFollowedPagesParams{UserID: user, Roots: roots, Pages: pages, AskedAt: asked}); err != nil {
 			return err
 		}
-		return q.MarkGonePages(ctx, db.MarkGonePagesParams{UserID: user, Roots: roots, Pages: pages, AskedAt: asked})
+		if err := q.MarkGonePages(ctx, db.MarkGonePagesParams{UserID: user, Roots: roots, Pages: pages, AskedAt: asked}); err != nil {
+			return err
+		}
+		return q.SaveUnseenPages(ctx, user)
+	})
+}
+
+// SaveRejection implements forward.Store.
+func (s *routeStore) SaveRejection(ctx context.Context, user uuid.UUID, asked time.Time) error {
+	return s.write(ctx, func(q *db.Queries) error {
+		_, err := q.SavePageList(ctx, db.SavePageListParams{UserID: user, AskedAt: asked, Rejected: true})
+		return err
 	})
 }
 
@@ -193,6 +204,13 @@ func (s *routeStore) Recall(ctx context.Context, kind string, page uuid.UUID, at
 		case "restored":
 			return q.RestorePage(ctx, db.RestorePageParams{PageID: page, At: at})
 		case "purged":
+			followed, err := q.PurgeFollowedPage(ctx, db.PurgeFollowedPageParams{PageID: page, Recent: recent})
+			if err != nil {
+				return err
+			}
+			for _, row := range followed {
+				found = append(found, forward.Follower(row))
+			}
 			rows, err := q.PurgePage(ctx, db.PurgePageParams{PageID: page, Recent: recent})
 			for _, row := range rows {
 				found = append(found, forward.Follower(row))

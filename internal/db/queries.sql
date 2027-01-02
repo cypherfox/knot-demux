@@ -129,7 +129,9 @@ SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::b
     (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
      WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
        AND sink_connections.connected) AS connections,
-    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at,
+    (SELECT count(*) FROM subscription_states WHERE subscription_states.sink_id = sinks.id
+       AND (subscription_states.paused IS NOT NULL OR subscription_states.asked_at <= sqlc.arg(outage)::timestamptz)) AS paused_pages
 FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
 WHERE sinks.tenant_id = $1
 ORDER BY lower(sinks.name), sinks.id;
@@ -141,7 +143,9 @@ SELECT sinks.id, sinks.name, sinks.type, sinks.url, (sinks.token IS NOT NULL)::b
     (SELECT count(*) FROM sink_connections JOIN replicas ON replicas.id = sink_connections.replica_id
      WHERE sink_connections.sink_id = sinks.id AND replicas.seen_at > now() - interval '30 seconds'
        AND sink_connections.connected) AS connections,
-    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at
+    sink_activity.last_delivery_at, sink_activity.last_error, sink_activity.last_error_at,
+    (SELECT count(*) FROM subscription_states WHERE subscription_states.sink_id = sinks.id
+       AND (subscription_states.paused IS NOT NULL OR subscription_states.asked_at <= sqlc.arg(outage)::timestamptz)) AS paused_pages
 FROM sinks LEFT JOIN sink_activity ON sink_activity.sink_id = sinks.id
 WHERE sinks.tenant_id = $1 AND sinks.id = $2;
 
@@ -171,8 +175,14 @@ ON CONFLICT (user_id) DO UPDATE SET key = excluded.key, expires_on = excluded.ex
 DELETE FROM knot_keys WHERE user_id = $1;
 
 -- name: ListSubscriptions :many
-SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by
+SELECT subscriptions.page_id, subscriptions.subtree, users.name AS added_by,
+    (subscriptions.user_id = current_user_id())::boolean AS mine,
+    coalesce(subscription_states.paused, CASE
+        WHEN subscription_states.asked_at <= sqlc.arg(outage)::timestamptz THEN 'knot_unavailable' ELSE ''
+    END)::text AS paused
 FROM subscriptions JOIN users ON users.id = subscriptions.user_id
+JOIN subscription_states
+    ON subscription_states.sink_id = subscriptions.sink_id AND subscription_states.page_id = subscriptions.page_id
 WHERE subscriptions.tenant_id = $1 AND subscriptions.sink_id = $2
 ORDER BY subscriptions.created_at, subscriptions.page_id;
 
@@ -246,8 +256,8 @@ SET last_error = excluded.last_error, last_error_at = excluded.last_error_at;
 
 -- name: SavePageList :execrows
 -- Changes nothing if a later list is known.
-INSERT INTO page_lists (user_id, asked_at) VALUES ($1, $2)
-ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at
+INSERT INTO page_lists (user_id, asked_at, rejected) VALUES ($1, $2, $3)
+ON CONFLICT (user_id) DO UPDATE SET asked_at = excluded.asked_at, rejected = excluded.rejected
 WHERE page_lists.asked_at <= excluded.asked_at;
 
 -- name: SaveFollowedPages :exec
@@ -268,6 +278,14 @@ WHERE user_id = sqlc.arg(user_id) AND gone_at IS NULL AND NOT EXISTS (
     WHERE listed.root_id = followed_pages.root_id AND listed.page_id = followed_pages.page_id
 );
 
+-- name: SaveUnseenPages :exec
+-- Followed pages that the user has never seen with the current key. They have
+-- not just left, so events for them are not expected.
+INSERT INTO followed_pages (user_id, root_id, page_id, gone_at)
+SELECT DISTINCT subscriptions.user_id, subscriptions.page_id, subscriptions.page_id, '-infinity'::timestamptz
+FROM subscriptions WHERE subscriptions.user_id = $1
+ON CONFLICT DO NOTHING;
+
 -- name: FindMovedPage :many
 -- Where the page is, and where it was until recently.
 SELECT user_id, root_id FROM followed_pages
@@ -287,16 +305,23 @@ RETURNING user_id, root_id;
 UPDATE followed_pages SET archived_at = NULL, gone_at = sqlc.arg(at)::timestamptz
 WHERE page_id = sqlc.arg(page_id) AND archived_at IS NOT NULL;
 
+-- name: PurgeFollowedPage :many
+-- A page that is itself followed stays known as one that is gone.
+UPDATE followed_pages SET archived_at = NULL, gone_at = '-infinity'
+WHERE page_id = sqlc.arg(page_id) AND root_id = page_id
+    AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > sqlc.arg(recent)::timestamptz)
+RETURNING user_id, root_id;
+
 -- name: PurgePage :many
 DELETE FROM followed_pages
-WHERE page_id = sqlc.arg(page_id)
+WHERE page_id = sqlc.arg(page_id) AND root_id <> page_id
     AND (archived_at IS NOT NULL OR gone_at IS NULL OR gone_at > sqlc.arg(recent)::timestamptz)
 RETURNING user_id, root_id;
 
 -- name: ForgetPages :exec
 -- Removes pages that left long ago and those that nobody follows any more.
 DELETE FROM followed_pages
-WHERE (archived_at IS NULL AND gone_at < sqlc.arg(recent)::timestamptz) OR NOT EXISTS (
+WHERE (archived_at IS NULL AND root_id <> page_id AND gone_at < sqlc.arg(recent)::timestamptz) OR NOT EXISTS (
     SELECT 1 FROM subscriptions
     WHERE subscriptions.user_id = followed_pages.user_id AND subscriptions.page_id = followed_pages.root_id
 );

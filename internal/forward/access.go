@@ -16,8 +16,8 @@ const (
 	// this long after a member has lost access to a page.
 	refreshEvery = 5 * time.Minute
 	retryEvery   = 30 * time.Second
-	// trustFor is how long the last list of pages counts while Knot is down.
-	trustFor    = time.Hour
+	// TrustFor is how long the last list of pages counts while Knot is down.
+	TrustFor    = time.Hour
 	refreshJobs = 8
 	// justLeft is how long a page still counts where it was before, until the
 	// event arrives that says why it left.
@@ -45,7 +45,7 @@ type access struct {
 func (a *access) works(now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return !a.rejected && now.Sub(a.trusted) < trustFor
+	return !a.rejected && now.Sub(a.trusted) < TrustFor
 }
 
 // path returns a page and the pages above it, as far as the member sees them.
@@ -145,6 +145,9 @@ func (f *Forwarder) refreshOne(ctx context.Context, a *access, since time.Time) 
 		// saved yet.
 		f.savePages(ctx, a.user, began, parents)
 	}
+	if rejected {
+		f.saveRejection(ctx, a.user, began)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.asked, a.failed = began, err != nil && !rejected
@@ -170,6 +173,15 @@ func (f *Forwarder) savePages(ctx context.Context, user uuid.UUID, asked time.Ti
 	defer cancel()
 	if err := f.Store.SavePages(limited, user, asked, covered); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
 		f.Log.Warn("cannot save which pages are followed", "error", err)
+	}
+}
+
+// saveRejection lets members see why their subscriptions are paused.
+func (f *Forwarder) saveRejection(ctx context.Context, user uuid.UUID, asked time.Time) {
+	limited, cancel := context.WithTimeout(ctx, storeLimit)
+	defer cancel()
+	if err := f.Store.SaveRejection(limited, user, asked); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		f.Log.Warn("cannot save that a Knot key was rejected", "error", err)
 	}
 }
 

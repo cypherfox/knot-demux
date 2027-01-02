@@ -46,6 +46,13 @@ func (k *Knot) Show(key string, pages ...Page) {
 	k.pages[key] = pages
 }
 
+// Seen returns the pages a key can read.
+func (k *Knot) Seen(key string) []Page {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.pages[key]
+}
+
 // Revoke makes a key invalid.
 func (k *Knot) Revoke(key string) {
 	k.mu.Lock()
