@@ -13,10 +13,11 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY web/web.go web/
 COPY --from=web /src/web/dist web/dist
-ARG TARGETOS TARGETARCH
+ARG TARGETOS TARGETARCH VERSION=dev
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags='-s -w' -o /knot-demux ./cmd/knot-demux
+    go build -trimpath -ldflags="-s -w -X github.com/cypherfox/knot-demux/internal/version.Current=$VERSION" \
+    -o /knot-demux ./cmd/knot-demux
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /knot-demux /knot-demux

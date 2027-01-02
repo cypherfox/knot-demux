@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/cypherfox/knot-demux/internal/receiver"
+	"github.com/cypherfox/knot-demux/internal/version"
 )
 
 // These follow Knot, so that receivers see no difference.
@@ -59,12 +59,8 @@ type socket struct {
 }
 
 func newSocket(f *Forwarder, target Target, o observer) deliverer {
-	version := "unknown"
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-		version = info.Main.Version
-	}
 	hello, _ := json.Marshal(map[string]string{
-		"type": "hello", "instance_id": f.replica.String(), "version": version,
+		"type": "hello", "instance_id": f.replica.String(), "version": version.Current,
 	})
 	s := &socket{target: target, observer: o, hello: hello, draining: make(chan struct{})}
 	scheme := "wss"

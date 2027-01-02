@@ -9,11 +9,13 @@ import (
 	"syscall"
 
 	"github.com/cypherfox/knot-demux/internal/app"
+	"github.com/cypherfox/knot-demux/internal/version"
 	"github.com/cypherfox/knot-demux/web"
 )
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	log.Info("starting", "version", version.Current)
 	if err := run(log); err != nil {
 		log.Error("knot-demux stopped", "error", err)
 		os.Exit(1)
