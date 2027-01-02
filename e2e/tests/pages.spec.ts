@@ -84,6 +84,8 @@ test('members follow the pages that they can see in Knot', async ({ page, browse
   await other.getByLabel('Key', { exact: true }).fill(await member.createKey('read'))
   await other.getByLabel('Expires on').fill(new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10))
   await other.getByRole('button', { name: 'Replace key' }).click()
+  // Leaving the page before the key is saved would cancel the request.
+  await expect(other.getByText('Your Knot key expires on')).toBeVisible()
   await other.goto(sink)
   await expect(other.getByText('Your Knot key expires on')).toBeVisible()
   await other.context().close()
