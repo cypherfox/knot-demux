@@ -36,6 +36,8 @@ type demux struct {
 	knot  *testknot.Knot
 	cfg   app.Config
 	ahead atomic.Int64 // how far the clock is ahead, in nanoseconds
+	stop  func()       // stops the first server
+	use   func(server string)
 }
 
 func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
@@ -81,11 +83,16 @@ func startWithLogin(t *testing.T, change func(*app.Config)) *demux {
 		change(&cfg)
 	}
 	d.cfg = cfg
-	addr, err := url.Parse(serve(t, cfg, builtFrontend))
-	if err != nil {
-		t.Fatal(err)
+	d.use = func(server string) {
+		addr, err := url.Parse(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target.Store(addr)
 	}
-	target.Store(addr)
+	var server string
+	server, d.stop = serveUntil(t, cfg, builtFrontend)
+	d.use(server)
 	return d
 }
 

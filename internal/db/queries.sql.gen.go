@@ -133,6 +133,17 @@ func (q *Queries) CountOtherAdmins(ctx context.Context, arg CountOtherAdminsPara
 	return count, err
 }
 
+const countReplicasWithOtherKeys = `-- name: CountReplicasWithOtherKeys :one
+SELECT count(*) FROM replicas WHERE key_id <> $1 AND seen_at > now() - interval '30 seconds'
+`
+
+func (q *Queries) CountReplicasWithOtherKeys(ctx context.Context, keyID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countReplicasWithOtherKeys, keyID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countSinks = `-- name: CountSinks :one
 SELECT count(*) FROM sinks WHERE tenant_id = $1
 `
@@ -420,6 +431,15 @@ FROM memberships WHERE user_id = $1
 
 func (q *Queries) EnterOwnTenants(ctx context.Context, userID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, enterOwnTenants, userID)
+	return err
+}
+
+const enterReencryption = `-- name: EnterReencryption :exec
+SELECT set_config('demux.reencrypt', 'on', true)
+`
+
+func (q *Queries) EnterReencryption(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, enterReencryption)
 	return err
 }
 
@@ -793,14 +813,19 @@ func (q *Queries) IsMemberEmail(ctx context.Context, arg IsMemberEmailParams) (b
 }
 
 const keepReplica = `-- name: KeepReplica :one
-INSERT INTO replicas (id) VALUES ($1)
+INSERT INTO replicas (id, key_id) VALUES ($1, $2)
 ON CONFLICT (id) DO UPDATE SET seen_at = now()
 RETURNING (xmax = 0)::boolean AS is_new
 `
 
+type KeepReplicaParams struct {
+	ID    uuid.UUID
+	KeyID string
+}
+
 // Returns whether the replica was unknown, so that its earlier reports are gone.
-func (q *Queries) KeepReplica(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, keepReplica, id)
+func (q *Queries) KeepReplica(ctx context.Context, arg KeepReplicaParams) (bool, error) {
+	row := q.db.QueryRow(ctx, keepReplica, arg.ID, arg.KeyID)
 	var is_new bool
 	err := row.Scan(&is_new)
 	return is_new, err
@@ -1063,6 +1088,35 @@ func (q *Queries) ListInvitationsTo(ctx context.Context, arg ListInvitationsToPa
 	return items, nil
 }
 
+const listKnotKeys = `-- name: ListKnotKeys :many
+SELECT user_id, key FROM knot_keys ORDER BY user_id
+`
+
+type ListKnotKeysRow struct {
+	UserID uuid.UUID
+	Key    []byte
+}
+
+func (q *Queries) ListKnotKeys(ctx context.Context) ([]ListKnotKeysRow, error) {
+	rows, err := q.db.Query(ctx, listKnotKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListKnotKeysRow
+	for rows.Next() {
+		var i ListKnotKeysRow
+		if err := rows.Scan(&i.UserID, &i.Key); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMemberKeys = `-- name: ListMemberKeys :many
 SELECT users.id, users.name, knot_keys.key
 FROM memberships JOIN users ON users.id = memberships.user_id
@@ -1127,6 +1181,35 @@ func (q *Queries) ListMembers(ctx context.Context, tenantID uuid.UUID) ([]ListMe
 			&i.Email,
 			&i.Role,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSinkTokens = `-- name: ListSinkTokens :many
+SELECT id, token FROM sinks WHERE token IS NOT NULL ORDER BY id
+`
+
+type ListSinkTokensRow struct {
+	ID    uuid.UUID
+	Token []byte
+}
+
+func (q *Queries) ListSinkTokens(ctx context.Context) ([]ListSinkTokensRow, error) {
+	rows, err := q.db.Query(ctx, listSinkTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSinkTokensRow
+	for rows.Next() {
+		var i ListSinkTokensRow
+		if err := rows.Scan(&i.ID, &i.Token); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1573,6 +1656,38 @@ type RemoveMemberParams struct {
 
 func (q *Queries) RemoveMember(ctx context.Context, arg RemoveMemberParams) error {
 	_, err := q.db.Exec(ctx, removeMember, arg.TenantID, arg.UserID)
+	return err
+}
+
+const replaceKnotKey = `-- name: ReplaceKnotKey :exec
+UPDATE knot_keys SET key = $1 WHERE user_id = $2 AND key = $3
+`
+
+type ReplaceKnotKeyParams struct {
+	Renewed []byte
+	UserID  uuid.UUID
+	Key     []byte
+}
+
+// Changes nothing if the user has changed the key meanwhile.
+func (q *Queries) ReplaceKnotKey(ctx context.Context, arg ReplaceKnotKeyParams) error {
+	_, err := q.db.Exec(ctx, replaceKnotKey, arg.Renewed, arg.UserID, arg.Key)
+	return err
+}
+
+const replaceSinkToken = `-- name: ReplaceSinkToken :exec
+UPDATE sinks SET token = $1 WHERE id = $2 AND token = $3
+`
+
+type ReplaceSinkTokenParams struct {
+	Renewed []byte
+	ID      uuid.UUID
+	Token   []byte
+}
+
+// Changes nothing if a user has changed the token meanwhile.
+func (q *Queries) ReplaceSinkToken(ctx context.Context, arg ReplaceSinkTokenParams) error {
+	_, err := q.db.Exec(ctx, replaceSinkToken, arg.Renewed, arg.ID, arg.Token)
 	return err
 }
 

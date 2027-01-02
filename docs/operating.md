@@ -45,7 +45,7 @@ kubectl -n demux create secret generic demux-secrets \
   --from-literal=encryption-key="$(openssl rand -base64 32)"
 ```
 
-Keep a copy of the encryption key apart from the database backups. Without it, nobody can read the stored sink tokens and Knot keys any more, and it can't be changed later without users entering all of them again.
+Keep a copy of the encryption key apart from the database backups. Without it, nobody can read the stored sink tokens and Knot keys any more. You can [change the key](#changing-the-encryption-key) later.
 
 **5. Write `values.yaml`:**
 
@@ -146,6 +146,7 @@ The chart sets these environment variables. Those without a chart value are fixe
 | `DEMUX_MAX_SINKS_PER_TENANT` | `limits.sinksPerTenant` | How many sinks a tenant may have, 50 by default. |
 | `DEMUX_MAX_SUBSCRIPTIONS_PER_SINK` | `limits.subscriptionsPerSink` | How many pages a sink may follow, 500 by default. A page with its subpages counts as one. |
 | `DEMUX_ENCRYPTION_KEY` | `encryption.key` | Required. Encrypts the tokens of sinks and the Knot keys of users in the database. 32 bytes in base64, for example from `openssl rand -base64 32`. All replicas need the same key. Keep a copy: without it, stored tokens and keys cannot be read any more. |
+| `DEMUX_PREVIOUS_ENCRYPTION_KEY` | `encryption.previousKey` | Only while [changing the key](#changing-the-encryption-key): the old one. |
 | `DEMUX_ALLOWED_RECEIVERS` | `allowedReceivers` | Exceptions from the [address rules](#addresses-of-sinks), separated by commas or spaces. |
 | `SSL_CERT_DIR` | `trustedCA` | Directory with certificates of a [private CA](#private-ca). |
 | `DEMUX_ADDR` | – | Listen address, `:8080` by default. |
@@ -175,6 +176,52 @@ trustedCA:
 If the log output says "certificate signed by unknown authority", the CA is missing or is the wrong one.
 
 This setting covers only demux's own connections. Knot still accepts `wss://` only with a publicly trusted certificate, so [connect it](#connecting-knot) by the internal address.
+
+## Changing the encryption key
+
+Change the key if someone else may have seen it. Demux then encrypts the stored sink tokens and Knot keys again. Users don't notice, and events are still forwarded.
+
+This needs demux 0.2.0 or later. If the key is in the Secret `demux-secrets` as above:
+
+**1. Store the new key, and the old one as the previous key:**
+
+```bash
+old=$(kubectl -n demux get secret demux-secrets -o jsonpath='{.data.encryption-key}' | base64 -d)
+new=$(openssl rand -base64 32)
+kubectl -n demux patch secret demux-secrets --type merge --patch-file /dev/stdin <<EOF
+{"stringData": {"encryption-key": "$new", "previous-encryption-key": "$old"}}
+EOF
+```
+
+Keep a copy of the new key. You still need the old one for database backups from before the change.
+
+**2. Restart demux and wait for the old pods to end:**
+
+```bash
+kubectl -n demux rollout restart deployment demux-knot-demux
+kubectl -n demux rollout status deployment demux-knot-demux
+```
+
+**3. Wait for the message** `all stored secrets use the new encryption key` in the log of each pod. It appears within about a minute after the last old pod has ended:
+
+```bash
+kubectl -n demux logs -l app.kubernetes.io/name=knot-demux --prefix --tail=-1 | grep 'encryption key'
+```
+
+If demux reports stored secrets that fit neither key, they were unreadable before too. Their users must enter them again.
+
+**4. Remove the old key** and restart demux again:
+
+```bash
+kubectl -n demux patch secret demux-secrets --type json -p '[{"op": "remove", "path": "/data/previous-encryption-key"}]'
+kubectl -n demux rollout restart deployment demux-knot-demux
+```
+
+If the key is in your `values.yaml` instead, set `encryption.key` and `encryption.previousKey`, run `helm upgrade`, and remove `previousKey` after the message in step 3.
+
+A sink token or Knot key that a user enters during the restart can't be read by the old pods, so they may show it as a problem until they end.
+
+If someone could read the database as well as the old key, changing the key isn't enough: replace the sink tokens and Knot keys too.
 
 ## Addresses of sinks
 
