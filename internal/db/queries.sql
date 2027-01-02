@@ -299,9 +299,29 @@ WHERE EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = knot_key
 
 -- name: KeepReplica :one
 -- Returns whether the replica was unknown, so that its earlier reports are gone.
-INSERT INTO replicas (id) VALUES ($1)
+INSERT INTO replicas (id, key_id) VALUES ($1, $2)
 ON CONFLICT (id) DO UPDATE SET seen_at = now()
 RETURNING (xmax = 0)::boolean AS is_new;
+
+-- name: CountReplicasWithOtherKeys :one
+SELECT count(*) FROM replicas WHERE key_id <> $1 AND seen_at > now() - interval '30 seconds';
+
+-- name: EnterReencryption :exec
+SELECT set_config('demux.reencrypt', 'on', true);
+
+-- name: ListSinkTokens :many
+SELECT id, token FROM sinks WHERE token IS NOT NULL ORDER BY id;
+
+-- name: ReplaceSinkToken :exec
+-- Changes nothing if a user has changed the token meanwhile.
+UPDATE sinks SET token = sqlc.arg(renewed) WHERE id = sqlc.arg(id) AND token = sqlc.arg(token);
+
+-- name: ListKnotKeys :many
+SELECT user_id, key FROM knot_keys ORDER BY user_id;
+
+-- name: ReplaceKnotKey :exec
+-- Changes nothing if the user has changed the key meanwhile.
+UPDATE knot_keys SET key = sqlc.arg(renewed) WHERE user_id = sqlc.arg(user_id) AND key = sqlc.arg(key);
 
 -- name: DeleteStaleReplicas :exec
 DELETE FROM replicas WHERE seen_at < now() - interval '1 minute';

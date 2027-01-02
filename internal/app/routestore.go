@@ -123,7 +123,7 @@ func (s *routeStore) KeepAlive(ctx context.Context, replica uuid.UUID) (bool, er
 	if err := s.queries.DeleteStaleReplicas(ctx); err != nil {
 		return false, err
 	}
-	return s.queries.KeepReplica(ctx, replica)
+	return s.queries.KeepReplica(ctx, db.KeepReplicaParams{ID: replica, KeyID: s.secrets.KeyID()})
 }
 
 // Report implements forward.Store.

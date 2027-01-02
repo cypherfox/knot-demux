@@ -71,6 +71,7 @@ type PageList struct {
 type Replica struct {
 	ID     uuid.UUID
 	SeenAt time.Time
+	KeyID  string
 }
 
 type Session struct {

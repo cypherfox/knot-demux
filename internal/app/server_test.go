@@ -34,6 +34,13 @@ func start(t *testing.T, dbURL string, assets fstest.MapFS) string {
 
 func serve(t *testing.T, cfg app.Config, assets fstest.MapFS) string {
 	t.Helper()
+	address, _ := serveUntil(t, cfg, assets)
+	return address
+}
+
+// serveUntil also returns a function that stops the server before the test ends.
+func serveUntil(t *testing.T, cfg app.Config, assets fstest.MapFS) (address string, stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	srv, err := app.New(ctx, cfg, assets, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -42,7 +49,7 @@ func serve(t *testing.T, cfg app.Config, assets fstest.MapFS) string {
 	}
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ctx) }()
-	t.Cleanup(func() {
+	stop = sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-done:
@@ -53,7 +60,8 @@ func serve(t *testing.T, cfg app.Config, assets fstest.MapFS) string {
 			t.Error("server did not shut down in time")
 		}
 	})
-	return "http://" + srv.Addr()
+	t.Cleanup(stop)
+	return "http://" + srv.Addr(), stop
 }
 
 func get(t *testing.T, url string) (*http.Response, string) {

@@ -40,6 +40,8 @@ type Server struct {
 	fwd  *forward.Forwarder
 	tidy func(context.Context)
 
+	reencrypt func(context.Context)
+
 	metricsLn net.Listener // nil for none
 	metrics   *http.Server
 }
@@ -47,7 +49,11 @@ type Server struct {
 // New migrates the database and starts listening. The caller must call Serve
 // or Close. assets is the built frontend.
 func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Server, error) {
-	secrets, err := secret.NewBox(cfg.EncryptionKey)
+	var previous [][]byte
+	if cfg.PreviousEncryptionKey != nil {
+		previous = append(previous, cfg.PreviousEncryptionKey)
+	}
+	secrets, err := secret.NewBox(cfg.EncryptionKey, previous...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +119,12 @@ func New(ctx context.Context, cfg Config, assets fs.FS, log *slog.Logger) (*Serv
 			ReadHeaderTimeout: 10 * time.Second,
 			ErrorLog:          errorLog,
 		},
-		tidy:      func(ctx context.Context) { tidyAuditLog(ctx, store, now, log) },
+		tidy: func(ctx context.Context) { tidyAuditLog(ctx, store, now, log) },
+		reencrypt: func(ctx context.Context) {
+			if previous != nil {
+				reencrypt(ctx, store, log)
+			}
+		},
 		metricsLn: metricsLn,
 		metrics:   &http.Server{Handler: metrics, ReadHeaderTimeout: 10 * time.Second, ErrorLog: errorLog},
 	}, nil
@@ -139,6 +150,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	var background sync.WaitGroup
 	background.Go(func() { s.fwd.Run(ctx) })
 	background.Go(func() { s.tidy(ctx) })
+	background.Go(func() { s.reencrypt(ctx) })
 	failed := make(chan error, 2)
 	if s.metricsLn != nil {
 		go func() {

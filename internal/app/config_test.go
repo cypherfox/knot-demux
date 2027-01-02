@@ -71,11 +71,12 @@ func TestConfigReadsOptionalSettings(t *testing.T) {
 		"DEMUX_MAX_SINKS_PER_TENANT":       "4",
 		"DEMUX_MAX_SUBSCRIPTIONS_PER_SINK": "5",
 		"DEMUX_ALLOWED_RECEIVERS":          "receiver.internal, 10.1.0.0/16",
+		"DEMUX_PREVIOUS_ENCRYPTION_KEY":    testKey,
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 || cfg.MaxSubscriptionsPerSink != 5 ||
+	if string(cfg.PreviousEncryptionKey) != string(key) || cfg.MaxTenantsPerUser != 3 || cfg.MaxSinksPerTenant != 4 || cfg.MaxSubscriptionsPerSink != 5 ||
 		cfg.AllowedReceivers.String() != "receiver.internal 10.1.0.0/16" || cfg.Addr != "127.0.0.1:9000" || cfg.MetricsAddr != "127.0.0.1:9001" || cfg.PublicURL != "http://demux" || !reflect.DeepEqual(cfg.OIDC, app.OIDCConfig{
 		Issuer: "https://idp.example.com", ClientID: "demux", ClientSecret: "s3cret",
 		Scopes: []string{"openid", "groups"}, RequiredClaim: "groups", RequiredValue: "demux",
@@ -102,6 +103,7 @@ func TestConfigRejects(t *testing.T) {
 		"no encryption key":    {map[string]string{"DEMUX_ENCRYPTION_KEY": ""}, "DEMUX_ENCRYPTION_KEY"},
 		"short encryption key": {map[string]string{"DEMUX_ENCRYPTION_KEY": "c2hvcnQ="}, "DEMUX_ENCRYPTION_KEY"},
 		"key is not base64":    {map[string]string{"DEMUX_ENCRYPTION_KEY": "a secret of exactly 32 characters"}, "DEMUX_ENCRYPTION_KEY"},
+		"short previous key":   {map[string]string{"DEMUX_PREVIOUS_ENCRYPTION_KEY": "c2hvcnQ="}, "DEMUX_PREVIOUS_ENCRYPTION_KEY"},
 		"no Knot URL":          {map[string]string{"DEMUX_KNOT_URL": ""}, "DEMUX_KNOT_URL"},
 		"Knot URL is no URL":   {map[string]string{"DEMUX_KNOT_URL": "knot.example.com"}, "DEMUX_KNOT_URL"},
 		"no hook token":        {map[string]string{"DEMUX_HOOK_TOKEN": ""}, "DEMUX_HOOK_TOKEN"},

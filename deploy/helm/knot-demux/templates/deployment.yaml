@@ -88,6 +88,12 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.encryption.existingSecretName | default (include "knot-demux.fullname" .) }}
                   key: {{ ternary .Values.encryption.existingSecretKey "encryption-key" (ne .Values.encryption.existingSecretName "") }}
+            - name: DEMUX_PREVIOUS_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.encryption.existingSecretName | default (include "knot-demux.fullname" .) }}
+                  key: {{ ternary .Values.encryption.existingSecretPreviousKey "previous-encryption-key" (ne .Values.encryption.existingSecretName "") }}
+                  optional: true
             - name: DEMUX_ALLOWED_RECEIVERS
               value: {{ join " " .Values.allowedReceivers | quote }}
             {{- if include "knot-demux.trustedCA" . }}

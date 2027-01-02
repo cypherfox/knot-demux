@@ -41,6 +41,8 @@ type Config struct {
 	HookToken string
 	// EncryptionKey protects the secrets in the database. It has 32 bytes.
 	EncryptionKey []byte
+	// PreviousEncryptionKey still reads what it has encrypted, or is nil.
+	PreviousEncryptionKey []byte
 	// AllowedReceivers are the operator's exceptions from the address rules.
 	AllowedReceivers receiver.Exceptions
 	// LookupHost replaces DNS in tests.
@@ -111,6 +113,11 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	var err error
 	if cfg.EncryptionKey, err = base64.StdEncoding.DecodeString(getenv("DEMUX_ENCRYPTION_KEY")); err != nil || len(cfg.EncryptionKey) != secret.KeySize {
 		return Config{}, errors.New("DEMUX_ENCRYPTION_KEY must be 32 bytes in base64: create one with `openssl rand -base64 32`")
+	}
+	if previous := getenv("DEMUX_PREVIOUS_ENCRYPTION_KEY"); previous != "" {
+		if cfg.PreviousEncryptionKey, err = base64.StdEncoding.DecodeString(previous); err != nil || len(cfg.PreviousEncryptionKey) != secret.KeySize {
+			return Config{}, errors.New("DEMUX_PREVIOUS_ENCRYPTION_KEY must be empty or 32 bytes in base64, as DEMUX_ENCRYPTION_KEY was before")
+		}
 	}
 	if cfg.AllowedReceivers, err = receiver.ParseExceptions(getenv("DEMUX_ALLOWED_RECEIVERS")); err != nil {
 		return Config{}, fmt.Errorf("DEMUX_ALLOWED_RECEIVERS: %w", err)
