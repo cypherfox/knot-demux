@@ -31,7 +31,9 @@ test('a tenant from its creation through an invitation to its deletion', async (
   await carol.reload()
   await carol.getByRole('button', { name: 'Delete tenant' }).click()
   await carol.getByRole('button', { name: 'Delete Docs team' }).click()
-  await expect(carol.getByText("You don't belong to a tenant yet")).toBeVisible()
+  await expect(carol.getByRole('heading', { name: 'Your tenants' })).toBeVisible()
+  // She may belong to a tenant of another test.
+  await expect(carol.getByText('Docs team')).toHaveCount(0)
 
   await alice.reload()
   await expect(alice.getByText('There is no such tenant')).toBeVisible()
